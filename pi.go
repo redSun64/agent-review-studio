@@ -69,11 +69,9 @@ func syncSkills(dir string, catalog []M, selected []any) ([]string, error) {
 }
 
 type piRunOpts struct {
-	deep      bool
-	thinking  string
-	maxTurns  int
-	skillDir  string
-	ruleBrief string
+	thinking string
+	maxTurns int
+	skillDir string
 }
 
 func runPi(ctx context.Context, dir, workdir string, p M, model, prompt string, progress *Progress, axis string, opts ...piRunOpts) (string, error) {
@@ -105,19 +103,11 @@ func runPi(ctx context.Context, dir, workdir string, p M, model, prompt string, 
 
 	thinkingLevel := strings.TrimSpace(opt.thinking)
 	if thinkingLevel == "" {
-		if opt.deep {
-			thinkingLevel = env("CR_THINKING", "low")
-		} else {
-			thinkingLevel = env("CR_QUICK_THINKING", "off")
-		}
+		thinkingLevel = env("CR_THINKING", "off")
 	}
 	maxTurns := opt.maxTurns
 	if maxTurns <= 0 && workdir != "" {
-		if opt.deep {
-			maxTurns = optIntEnv("CR_MAX_TURNS", 20)
-		} else {
-			maxTurns = optIntEnv("CR_QUICK_MAX_TURNS", 6)
-		}
+		maxTurns = optIntEnv("CR_MAX_TURNS", 12)
 	}
 
 	def := M{"id": model, "name": model}
@@ -141,7 +131,7 @@ func runPi(ctx context.Context, dir, workdir string, p M, model, prompt string, 
 	exe, args := piCommand()
 	args = append(args, "--no-session", "--no-extensions", "--no-prompt-templates", "--thinking", thinkingLevel, "--provider", name, "--model", model)
 	limit := optIntEnv("REVIEW_TIMEOUT_MS", 0)
-	if opt.deep {
+	if limit == 0 {
 		limit = optIntEnv("CR_DEEP_TIMEOUT_MS", 0)
 	}
 	extPath, absErr := filepath.Abs("guard.mjs")
@@ -326,7 +316,7 @@ func parse(raw, axis string, prior []any) ([]any, error) {
 	return result, nil
 }
 
-func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, contextText, spec, diff string, old []any) ([]any, []string, error) {
+func (j *Job) infer(ctx context.Context, dir, workdir, contextText, spec, diff string, old []any) ([]any, []string, error) {
 	var provider M
 	for _, p := range j.c.Data[4] {
 		if p["name"] == j.rule["provider"] {
@@ -368,8 +358,9 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 		fallbackSkillText = b.String()
 	}
 
+	checkSpec := policyCheckSpec(j.rule)
 	axes := []string{"standards"}
-	if deep && matt {
+	if checkSpec && matt {
 		if spec != "" {
 			axes = append(axes, "spec")
 		} else {
@@ -378,8 +369,7 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 	}
 
 	// Unified Manifest-First: when diff exceeds inline threshold and a worktree is available,
-	// materialize per-file patches under <workdir>/.pi-review-diff/ so both Quick and Deep
-	// profiles inspect large MRs on demand without overflowing the context window.
+	// materialize per-file patches under <workdir>/.pi-review-diff/ so large MRs never overflow context.
 	manifestText := ""
 	if workdir != "" {
 		inlineLimit := optIntEnv("CR_INLINE_DIFF_CHARS", 25000)
@@ -391,15 +381,8 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 		}
 	}
 
-	maxTurns := num(j.rule["maxTurns"])
-	if maxTurns <= 0 && workdir != "" {
-		if deep {
-			maxTurns = optIntEnv("CR_MAX_TURNS", 20)
-		} else {
-			maxTurns = optIntEnv("CR_QUICK_MAX_TURNS", 6)
-		}
-	}
-	thinking := strings.TrimSpace(str(j.rule["thinking"]))
+	maxTurns := policyMaxTurns(j.rule)
+	thinking := policyThinking(j.rule)
 
 	type axisResult struct {
 		items []any
@@ -419,28 +402,24 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 				}
 			}
 
-			brief := "单轮快速审查，只依据 Diff 发现实际问题，不请求探索工具或需求补充。"
+			brief := "单轮审查，只依据 Diff 发现实际问题，不请求探索工具或需求补充。"
 			if workdir != "" {
-				if deep {
-					turnHint := ""
-					if maxTurns > 0 {
-						turnHint = fmt.Sprintf("最多进行 %d 轮工具探索以核实关键调用链，核实充分后请尽早收敛并调用 submit_review 提交结果。", maxTurns)
-					}
-					brief = "深度审查（当前工作目录即目标提交的只读仓库），按需调用原生 read / grep / find / ls 工具核实相关代码。" + turnHint
-				} else {
-					turnHint := ""
-					if maxTurns > 0 {
+				turnHint := ""
+				if maxTurns > 0 {
+					if maxTurns <= 8 {
 						turnHint = fmt.Sprintf("最多进行 %d 轮轻量探索，优先聚焦本次变更直接引入的高风险缺陷（P0/P1/明确 Bug），避免发散追踪无关文件，核实关键定义或调用点后尽早调用 submit_review 提交。", maxTurns)
+					} else {
+						turnHint = fmt.Sprintf("最多进行 %d 轮工具探索以核实关键调用链与边界条件，核实充分后请尽早收敛并调用 submit_review 提交结果。", maxTurns)
 					}
-					brief = "快速审查（当前工作目录即目标提交的只读仓库），按需调用原生 read / grep / find / ls 工具做轻量核实。" + turnHint
 				}
+				brief = "代码审查（当前工作目录即目标提交的只读仓库），按需调用原生 read / grep / find / ls 工具核实相关代码。" + turnHint
 				if len(skillNames) > 0 {
 					brief += " 可按需读取已挂载的 Skill：" + strings.Join(skillNames, "、") + "。"
 				}
 				if manifestText != "" {
 					brief += " 本次变更较大，完整逐文件补丁已写入当前工作目录的 `.pi-review-diff/`（按变更行数降序排列）。请先通览变更清单，优先用 read / grep 按需查阅高风险及核心逻辑对应的 `.pi-review-diff/*.patch` 文件，并结合仓库源码核实关键上下文。"
 				}
-				if deep {
+				if checkSpec {
 					if !matt {
 						brief += spec
 					} else if axis == "spec" {
@@ -449,7 +428,7 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 						brief += "只执行 Standards 轴，区分明确违规和可能的代码异味。"
 					}
 				} else if matt {
-					brief += "仅执行 Standards 轴（快速模式不核对外部需求文档），聚焦代码正确性、安全与明确违规。"
+					brief += "仅执行 Standards 轴（本策略未开启外部需求文档核对），聚焦代码正确性、安全与明确违规。"
 				}
 			}
 			if j.record["incremental"] == true {
@@ -469,7 +448,6 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 
 			taskDir := filepath.Join(dir, axis)
 			raw, e := runPi(ctx, taskDir, workdir, provider, str(j.rule["model"]), prompt, j.live, axis, piRunOpts{
-				deep:     deep,
 				thinking: thinking,
 				maxTurns: maxTurns,
 				skillDir: skillDir,
@@ -488,7 +466,7 @@ func (j *Job) infer(ctx context.Context, dir, workdir string, deep bool, context
 					wrapContext = "=== 变更清单 ===\n" + clip(manifestText, 12000)
 				}
 				wrapPrompt := "前序探索未完成（原因：" + e.Error() + "）。禁止再调用任何探索工具，请基于下方已收集记录与变更信息完成整理，并调用 submit_review 工具提交最终简体中文结果（不要在正文中输出 JSON；参数格式为 {\"findings\":[...],\"resolved\":[]}，即使无问题也必须同时包含两个数组）。\n=== 已收集记录 ===\n" + notes + "\n" + wrapContext + "\n旧问题：" + string(encode(prior))
-				if wRaw, we := runPi(ctx, filepath.Join(taskDir, "wrapup"), "", provider, str(j.rule["model"]), wrapPrompt, j.live, axis, piRunOpts{deep: false, thinking: "off"}); we == nil {
+				if wRaw, we := runPi(ctx, filepath.Join(taskDir, "wrapup"), "", provider, str(j.rule["model"]), wrapPrompt, j.live, axis, piRunOpts{thinking: "off"}); we == nil {
 					parsed, e = parse(wRaw, axis, prior)
 				}
 			}

@@ -34,7 +34,7 @@ Studio UI ──────────► POST /api/studio/run ──► submi
                           └─ persist task + review state
 ```
 
-Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, while tasks targeting the same MR (`j.lock`) are serialized. Task records are persisted to SQLite, and tasks interrupted by a restart are marked failed on startup.
+Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, while tasks targeting the same MR (`j.lock`) are serialized. Newer commits automatically cancel in-flight and queued stale jobs for the same MR + policy (Cancel-on-Supersede), Webhook `close`/`merge`/`draft=true` events immediately stop active reviews, and rapid consecutive Webhook pushes are coalesced via `CR_WEBHOOK_DEBOUNCE_SEC` (default `5`s). Task records are persisted to SQLite, and tasks interrupted by a restart are marked failed on startup.
 
 ## Review Modes
 

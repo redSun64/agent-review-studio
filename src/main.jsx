@@ -111,7 +111,7 @@ const titles = [
 ];
 const desc = [
   "按项目选择审查策略和触发方式，跟踪最近一次合并请求。",
-  "组合模型与 Skill 包，快速和深度审查均以简体中文输出问题、影响和修复建议。",
+  "组合模型、探索轮数与 Skill 包，统一在只读 Git 工作区中完成审查并以简体中文输出问题、影响与修复建议。",
   "查看同一 MR 在多次提交后的问题变化。",
   "管理包含 SKILL.md 和参考文件的版本化规则包。",
   "在 Pi Coding Agent 中统一配置模型来源和可用模型。",
@@ -119,6 +119,16 @@ const desc = [
   "按项目查看未合并与已合并的 MR，可直接查看审查结果、发起审查或重跑。",
   "展示审查成果、AI 发现的问题统计和最近合并的 MR。",
 ];
+const policyTurns = (r) => r?.maxTurns || (r?.mode === "深度" ? 20 : 6);
+const policySpec = (r) => (typeof r?.checkSpec === "boolean" ? r.checkSpec : r?.mode === "深度");
+const policyThinking = (r) => r?.thinking || (r?.mode === "深度" ? "low" : "off");
+const policySummary = (r) => {
+  const parts = [`${policyTurns(r)} 轮`];
+  const th = policyThinking(r);
+  if (th && th !== "off") parts.push(`思考 ${th}`);
+  if (policySpec(r)) parts.push("需求核对");
+  return parts.join(" · ");
+};
 const muted = "text-muted-foreground text-xs";
 const line = "flex items-center gap-2";
 const grid = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
@@ -564,7 +574,9 @@ function Studio({ initial, logout }) {
         on: true,
       },
       {
-        mode: "快速",
+        maxTurns: 12,
+        thinking: "off",
+        checkSpec: false,
         provider: providers[0]?.name,
         model: providers[0]?.models[0],
         skills: [0],
@@ -1351,7 +1363,7 @@ function Studio({ initial, logout }) {
                 <CardDescription className={line}>
                   <Icon className="size-4" />
                   {page === 1
-                    ? item.mode + "审查"
+                    ? policySummary(item)
                     : page === 3
                       ? "v" + item.version
                       : item.api}
@@ -1540,7 +1552,7 @@ function Studio({ initial, logout }) {
           <p className={muted}>项目默认策略 · {rules[project.policy].name}</p>
           <Card size="sm">
             <CardHeader>
-              <CardTitle>{rule.mode}审查</CardTitle>
+              <CardTitle>{policySummary(rule)}</CardTitle>
               <CardDescription>
                 {rule.provider} / {rule.model}
               </CardDescription>
@@ -1620,7 +1632,7 @@ function Studio({ initial, logout }) {
           <Card size="sm" className="bg-muted/40">
             <CardContent className="space-y-2">
               <div>
-                {rule.mode}审查 · {rule.gate}
+                {policySummary(rule)} · {rule.gate}
               </div>
               <code>
                 {rule.provider} / {rule.model}
@@ -1687,25 +1699,58 @@ function Studio({ initial, logout }) {
       return (
         <>
           {input("name", "策略名称")}
-          <Field name="审查模式">
-            <Tabs value={d.mode} onValueChange={(v) => update("mode", v)}>
-              <TabsList>
-                <TabsTrigger value="快速">
-                  <Zap />
-                  快速
-                </TabsTrigger>
-                <TabsTrigger value="深度">
-                  <BookOpen />
-                  深度
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+          <Field name="最大探索轮数">
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                className="w-24"
+                value={policyTurns(d)}
+                onChange={(e) => {
+                  const n = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1));
+                  update("maxTurns", n);
+                }}
+              />
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { n: 6, label: "6 轮 · 轻量" },
+                  { n: 12, label: "12 轮 · 标准" },
+                  { n: 20, label: "20 轮 · 深度" },
+                ].map((p) => (
+                  <Button
+                    key={p.n}
+                    type="button"
+                    size="sm"
+                    variant={policyTurns(d) === p.n ? "default" : "outline"}
+                    onClick={() => update("maxTurns", p.n)}
+                  >
+                    {p.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <p className={muted}>
-              {d.mode === "深度"
-                ? "拉取提交快照，允许 Pi 只读搜索代码、追踪调用链并核对需求。"
-                : "只传入差异和规则，禁用工具，单轮推理。"}
+              统一在隔离 Git 工作区运行只读工具与大 Diff 清单优先模式；轮数越少越快，轮数越多越深入。
             </p>
           </Field>
+          <Field name="思考深度">
+            <Tabs value={policyThinking(d)} onValueChange={(v) => update("thinking", v)}>
+              <TabsList>
+                <TabsTrigger value="off">关闭</TabsTrigger>
+                <TabsTrigger value="low">低</TabsTrigger>
+                <TabsTrigger value="medium">中</TabsTrigger>
+                <TabsTrigger value="high">高</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </Field>
+          <Label>
+            <Switch
+              checked={policySpec(d)}
+              onCheckedChange={(v) => update("checkSpec", v)}
+            />
+            核对需求一致性（拉取提交记录、Issue 与 Spec 文档）
+          </Label>
           <Field name="Provider">
             <Choice
               label="Provider"

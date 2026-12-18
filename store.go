@@ -85,6 +85,36 @@ func env(k, d string) string {
 	}
 	return d
 }
+func policyMaxTurns(rule M) int {
+	if n := num(rule["maxTurns"]); n > 0 {
+		return n
+	}
+	if str(rule["mode"]) == "快速" {
+		return optIntEnv("CR_QUICK_MAX_TURNS", 6)
+	}
+	if str(rule["mode"]) == "深度" {
+		return optIntEnv("CR_MAX_TURNS", 20)
+	}
+	return optIntEnv("CR_MAX_TURNS", 12)
+}
+
+func policyCheckSpec(rule M) bool {
+	if v, ok := rule["checkSpec"].(bool); ok {
+		return v
+	}
+	return str(rule["mode"]) == "深度"
+}
+
+func policyThinking(rule M) string {
+	if s := strings.TrimSpace(str(rule["thinking"])); s != "" {
+		return s
+	}
+	if str(rule["mode"]) == "深度" {
+		return env("CR_THINKING", "low")
+	}
+	return env("CR_QUICK_THINKING", "off")
+}
+
 func current() Config { configMu.RLock(); defer configMu.RUnlock(); return config }
 func view(c Config) M {
 	d := c.Data
@@ -218,9 +248,10 @@ func initStore() error {
 				model = v
 			}
 		}
-		for _, mode := range []string{"快速", "深度"} {
-			d[1] = append(d[1], M{"name": mode + "审查", "mode": mode, "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true})
-		}
+		d[1] = append(d[1],
+			M{"name": "轻量审查", "maxTurns": 6, "thinking": "off", "checkSpec": false, "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
+			M{"name": "深度审查", "maxTurns": 20, "thinking": "low", "checkSpec": true, "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
+		)
 	}
 	for _, item := range arr(opts["projects"]) {
 		v := obj(item)
@@ -427,9 +458,27 @@ func change(b M) (M, error) {
 				}
 			}
 		}
-		if !ok || len(arr(v["skills"])) == 0 || v["mode"] != "快速" && v["mode"] != "深度" {
+		if !ok || len(arr(v["skills"])) == 0 {
 			return nil, bad
 		}
+		turns := num(v["maxTurns"])
+		if turns <= 0 {
+			turns = policyMaxTurns(v)
+		}
+		if turns < 1 || turns > 100 {
+			return nil, errors.New("最大探索轮数需在 1 到 100 之间")
+		}
+		v["maxTurns"] = turns
+		th := strings.TrimSpace(str(v["thinking"]))
+		if th == "" {
+			th = policyThinking(v)
+		}
+		if th != "off" && th != "low" && th != "medium" && th != "high" {
+			return nil, errors.New("思考级别仅支持 off / low / medium / high")
+		}
+		v["thinking"] = th
+		v["checkSpec"] = policyCheckSpec(v)
+		delete(v, "mode")
 		for _, s := range arr(v["skills"]) {
 			if at(d[3], num(s)) == nil {
 				return nil, bad

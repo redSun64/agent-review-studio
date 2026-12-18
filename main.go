@@ -27,6 +27,7 @@ var version atomic.Uint64
 var workerCtx, cancel = context.WithCancel(context.Background())
 var jobs = map[string]*Job{}
 var activeMRLocks = map[string]bool{}
+var webhookTimers = map[string]*time.Timer{}
 var runningCount int
 
 func maxConcurrentJobs() int {
@@ -36,6 +37,7 @@ func maxConcurrentJobs() int {
 	}
 	return v
 }
+
 var queue []*Job
 var mu sync.Mutex
 var wg sync.WaitGroup
@@ -51,6 +53,8 @@ type Job struct {
 	ctx                          context.Context
 	cancel                       context.CancelFunc
 	stopped                      atomic.Bool
+	superseded                   atomic.Bool
+	supersededReason             string
 }
 
 func intEnv(key string, fallback int) int {
@@ -82,6 +86,115 @@ func (j *Job) save() error {
 	}
 	return e
 }
+
+// cancelMRJobs preempts running and queued non-mergedTest jobs matching lock (and policy when >= 0).
+// Caller holds mu.
+func cancelMRJobs(lock string, policy int, exceptKey, reason string) int {
+	canceled := 0
+	for k, job := range jobs {
+		if job.lock != lock || k == exceptKey || job.record["mergedTest"] == true {
+			continue
+		}
+		if policy >= 0 && job.policy != policy {
+			continue
+		}
+		job.superseded.Store(true)
+		job.supersededReason = reason
+		if job.cancel != nil {
+			job.cancel()
+		}
+		canceled++
+		for idx, q := range queue {
+			if q == job {
+				copy(queue[idx:], queue[idx+1:])
+				queue[len(queue)-1] = nil
+				queue = queue[:len(queue)-1]
+				delete(jobs, job.key)
+				job.record["status"] = "superseded"
+				job.record["error"] = reason
+				job.record["finishedAt"] = time.Now().UTC()
+				job.live.add("", "stage", reason)
+				if e := job.save(); e != nil {
+					log.Print(e)
+				}
+				wg.Done()
+				close(job.done)
+				break
+			}
+		}
+	}
+	return canceled
+}
+
+func stopWebhookTimerLocked(lock string) {
+	if t := webhookTimers[lock]; t != nil {
+		t.Stop()
+		delete(webhookTimers, lock)
+	}
+}
+
+// scheduleWebhookSubmit debounces rapid consecutive pushes on the same MR while immediately
+// preempting any stale in-flight review so tokens and worker slots are never wasted.
+func scheduleWebhookSubmit(c Config, i, iid int, sha string) error {
+	p := at(c.Data[0], i)
+	if p == nil || iid < 1 {
+		return bad
+	}
+	h := at(c.Data[5], num(p["instance"]))
+	if h == nil {
+		return bad
+	}
+	lock := str(h["url"]) + fmt.Sprintf("/projects/%d/merge_requests/%d", num(p["id"]), iid)
+	policy := num(p["policy"])
+	key := fmt.Sprintf("%s:%d:%s:false", lock, policy, sha)
+
+	debounceSec := optIntEnv("CR_WEBHOOK_DEBOUNCE_SEC", 5)
+	if debounceSec <= 0 {
+		_, err := submit(c, i, iid, -1, "Webhook", sha)
+		return err
+	}
+
+	mu.Lock()
+	if !ready.Load() {
+		mu.Unlock()
+		return errors.New("服务正在关闭")
+	}
+	// If the exact same SHA is already queued/running, treat as idempotent.
+	if jobs[key] != nil {
+		mu.Unlock()
+		return nil
+	}
+	// Preempt stale older commits immediately instead of letting them burn tokens during debounce.
+	cancelMRJobs(lock, policy, key, "检测到新提交，等待防抖后重新审查")
+	stopWebhookTimerLocked(lock)
+	instance := num(p["instance"])
+	projectID := num(p["id"])
+	var timer *time.Timer
+	timer = time.AfterFunc(time.Duration(debounceSec)*time.Second, func() {
+		mu.Lock()
+		if webhookTimers[lock] == timer {
+			delete(webhookTimers, lock)
+		}
+		if !ready.Load() {
+			mu.Unlock()
+			return
+		}
+		mu.Unlock()
+		cfg := current()
+		for idx, proj := range cfg.Data[0] {
+			if num(proj["instance"]) == instance && num(proj["id"]) == projectID && proj["on"] == true {
+				if _, err := submit(cfg, idx, iid, -1, "Webhook", sha); err != nil {
+					log.Printf("debounced webhook submit failed (project=%d mr=%d): %v", projectID, iid, err)
+				}
+				return
+			}
+		}
+	})
+	webhookTimers[lock] = timer
+	mu.Unlock()
+	return nil
+}
+
 func submit(c Config, i, iid, id int, reason, sha string) (*Job, error) {
 	p := at(c.Data[0], i)
 	if p == nil || iid < 1 {
@@ -106,10 +219,32 @@ func submit(c Config, i, iid, id int, reason, sha string) (*Job, error) {
 	if j := jobs[key]; j != nil {
 		return j, nil
 	}
+	// Cancel older queued/running reviews for the same MR + policy when a newer review is submitted.
+	if reason != "manual:merged" {
+		stopWebhookTimerLocked(lock)
+		cancelMRJobs(lock, id, key, "已有新提交或新审查触发，取代旧任务")
+	}
 	if len(jobs) >= 100 {
 		return nil, errors.New("审查队列已满")
 	}
-	r := M{"mergedTest": reason == "manual:merged", "id": uid(), "instance": p["instance"], "projectId": p["id"], "projectName": p["name"], "origin": h["url"], "policy": id, "policyName": rule["name"], "mrIid": iid, "model": rule["model"], "commitSha": sha, "mode": rule["mode"], "triggerReason": reason, "status": "queued", "createdAt": time.Now().UTC()}
+	turns := policyMaxTurns(rule)
+	r := M{
+		"mergedTest":    reason == "manual:merged",
+		"id":            uid(),
+		"instance":      p["instance"],
+		"projectId":     p["id"],
+		"projectName":   p["name"],
+		"origin":        h["url"],
+		"policy":        id,
+		"policyName":    rule["name"],
+		"mrIid":         iid,
+		"model":         rule["model"],
+		"commitSha":     sha,
+		"maxTurns":      turns,
+		"triggerReason": reason,
+		"status":        "queued",
+		"createdAt":     time.Now().UTC(),
+	}
 	ctx, cancel := context.WithCancel(workerCtx)
 	j := &Job{live: &Progress{}, c: c, p: p, h: h, rule: rule, record: r, key: key, lock: lock, base: base, sha: sha, taskID: str(r["id"]), policy: id, done: make(chan struct{}), ctx: ctx, cancel: cancel}
 	if e := j.save(); e != nil {
@@ -233,6 +368,16 @@ func (j *Job) run() {
 	if e := j.review(ctx); j.stopped.Load() {
 		j.record["error"] = "已手动停止"
 		j.record["status"] = "cancelled"
+	} else if j.superseded.Load() {
+		mu.Lock()
+		reason := j.supersededReason
+		mu.Unlock()
+		if reason == "" {
+			reason = "已被新提交取代"
+		}
+		j.record["error"] = reason
+		j.record["status"] = "superseded"
+		j.live.add("", "stage", reason)
 	} else if e != nil {
 		j.record["error"] = e.Error()
 		j.record["status"] = "failed"
@@ -538,8 +683,30 @@ func api(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 		m := obj(b["object_attributes"])
-		if b["object_kind"] == "merge_request" && (m["action"] == "open" || m["action"] == "reopen" || m["action"] == "update" && (str(m["oldrev"]) != "" || obj(obj(b["changes"])["draft"])["current"] == false)) {
-			_, e = submit(c, i, num(m["iid"]), -1, "Webhook", str(obj(m["last_commit"])["id"]))
+		if b["object_kind"] == "merge_request" {
+			action := str(m["action"])
+			changes := obj(b["changes"])
+			draftChange := obj(changes["draft"])
+			targetBranchChange := obj(changes["target_branch"])
+			iid := num(m["iid"])
+			if action == "close" || action == "merge" || (action == "update" && draftChange["current"] == true) {
+				if h := at(c.Data[5], num(p["instance"])); h != nil && iid > 0 {
+					lock := str(h["url"]) + fmt.Sprintf("/projects/%d/merge_requests/%d", num(p["id"]), iid)
+					reason := "MR 已关闭或合并，自动终止审查"
+					if action == "update" {
+						reason = "MR 已转为草稿，自动终止审查"
+					}
+					mu.Lock()
+					stopWebhookTimerLocked(lock)
+					cancelMRJobs(lock, -1, "", reason)
+					mu.Unlock()
+				}
+				e = nil
+			} else if action == "open" || action == "reopen" || (action == "update" && (str(m["oldrev"]) != "" || draftChange["current"] == false || str(targetBranchChange["current"]) != "")) {
+				e = scheduleWebhookSubmit(c, i, iid, str(obj(m["last_commit"])["id"]))
+			} else {
+				e = nil
+			}
 		} else {
 			e = nil
 		}
@@ -615,6 +782,9 @@ func main() {
 	<-sig.Done()
 	mu.Lock()
 	ready.Store(false)
+	for lock := range webhookTimers {
+		stopWebhookTimerLocked(lock)
+	}
 	mu.Unlock()
 	ctx, end := context.WithTimeout(context.Background(), 25*time.Second)
 	defer end()

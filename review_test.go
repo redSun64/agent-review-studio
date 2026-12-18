@@ -176,3 +176,37 @@ func TestGitDiffFromBare(t *testing.T) {
 		t.Fatalf("unexpected gitDiffFromBare result: err=%v partial=%v count=%d skipped=%d diff=%q", err, partial, count, skipped, diff)
 	}
 }
+
+func TestCancelMRJobsSupersedesQueued(t *testing.T) {
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("PI_AGENT_DIR", t.TempDir())
+	t.Setenv("GITLAB_URL", "")
+	if e := initStore(); e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+
+	lock := "https://gitlab.example/projects/1/merge_requests/10"
+	ctx, cancelFn := context.WithCancel(context.Background())
+	oldJob := &Job{
+		live:   &Progress{},
+		key:    lock + ":0:aaa:false",
+		lock:   lock,
+		policy: 0,
+		record: M{"id": "old-1", "status": "queued", "mergedTest": false},
+		done:   make(chan struct{}),
+		ctx:    ctx,
+		cancel: cancelFn,
+	}
+	mu.Lock()
+	wg.Add(1)
+	jobs[oldJob.key] = oldJob
+	queue = append(queue, oldJob)
+	n := cancelMRJobs(lock, 0, lock+":0:bbb:false", "已有新提交触发")
+	_, stillInJobs := jobs[oldJob.key]
+	mu.Unlock()
+
+	if n != 1 || stillInJobs || oldJob.record["status"] != "superseded" || ctx.Err() == nil {
+		t.Fatalf("expected queued job to be superseded: n=%d stillInJobs=%v status=%v ctxErr=%v", n, stillInJobs, oldJob.record["status"], ctx.Err())
+	}
+}
