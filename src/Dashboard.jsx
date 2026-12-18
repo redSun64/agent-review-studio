@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   Card,
   CardHeader,
@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   GitPullRequest,
   History,
@@ -423,8 +422,9 @@ export function Dashboard({
   edit,
   monitor,
   states,
+  range,
+  setRange,
 }) {
-  const [range, setRange] = useState("30");
   const a = useMemo(() => buildAnalytics(reviews, range), [reviews, range]);
   const recent = a.scoped.slice(0, 5);
   const mergedList = [...merged]
@@ -455,15 +455,6 @@ export function Dashboard({
     : 0;
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
-        <Tabs value={range} onValueChange={setRange}>
-          <TabsList>
-            <TabsTrigger value="7">近 7 天</TabsTrigger>
-            <TabsTrigger value="30">近 30 天</TabsTrigger>
-            <TabsTrigger value="all">全部</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stat(
           "已审查 MR",

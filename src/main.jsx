@@ -504,6 +504,7 @@ function Studio({ initial, logout }) {
     [mrLoading, setMrLoading] = useState(false);
   const [testMsg, testResult] = useState("");
   const [page, go] = useState(7);
+  const [dashRange, setDashRange] = useState("30");
   const api = (path, body) => request(path, body);
   const [draft, edit] = useState(null),
     [selected, pick] = useState(0),
@@ -1032,6 +1033,8 @@ function Studio({ initial, logout }) {
             edit={edit}
             monitor={monitor}
             states={states}
+            range={dashRange}
+            setRange={setDashRange}
           />
         </>
       );
@@ -1988,11 +1991,21 @@ function Studio({ initial, logout }) {
               </h1>
               <p className="text-sm text-muted-foreground mt-2">{desc[page]}</p>
             </div>
-            {![2, 6, 7].includes(page) && (
-              <Button onClick={() => open(page)}>
-                {page === 3 ? <Upload /> : <Plus />}
-                {titles[page]}
-              </Button>
+            {page === 7 ? (
+              <Tabs value={dashRange} onValueChange={setDashRange}>
+                <TabsList>
+                  <TabsTrigger value="7">近 7 天</TabsTrigger>
+                  <TabsTrigger value="30">近 30 天</TabsTrigger>
+                  <TabsTrigger value="all">全部</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            ) : (
+              ![2, 6].includes(page) && (
+                <Button onClick={() => open(page)}>
+                  {page === 3 ? <Upload /> : <Plus />}
+                  {titles[page]}
+                </Button>
+              )
             )}
           </div>
           {message && (
