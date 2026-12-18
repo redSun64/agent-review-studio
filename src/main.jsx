@@ -782,6 +782,14 @@ function Studio({ initial, logout }) {
                   <Button
                     size="sm"
                     variant="ghost"
+                    className="text-destructive"
+                    onClick={() => stopTask(j.id)}
+                  >
+                    停止
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
                     onClick={() =>
                       open(6, -1, {
                         project: j.project,
@@ -877,10 +885,20 @@ function Studio({ initial, logout }) {
     running: "审查中",
     queued: "排队中",
     failed: "失败",
+    cancelled: "已停止",
     superseded: "已有新提交",
     skipped: "已跳过",
     success: "完成",
   };
+  async function stopTask(id) {
+    fail("");
+    try {
+      await api("stop", { id });
+      setReviews((await api("reviews")).reviews);
+    } catch (e) {
+      fail(e.message);
+    }
+  }
   function detail(r) {
     return (
       <Button
@@ -1168,22 +1186,32 @@ function Studio({ initial, logout }) {
                         </TableCell>
                         <TableCell className="pr-4 text-right whitespace-nowrap">
                           {active ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                monitor({
-                                  id: latest.id,
-                                  name: latest.projectName,
-                                  mr: latest.mrIid,
-                                  test: latest.mergedTest,
-                                  rule: latest.policyName,
-                                  model: latest.model,
-                                })
-                              }
-                            >
-                              查看进度
-                            </Button>
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  monitor({
+                                    id: latest.id,
+                                    name: latest.projectName,
+                                    mr: latest.mrIid,
+                                    test: latest.mergedTest,
+                                    rule: latest.policyName,
+                                    model: latest.model,
+                                  })
+                                }
+                              >
+                                查看进度
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive"
+                                onClick={() => stopTask(latest.id)}
+                              >
+                                停止
+                              </Button>
+                            </>
                           ) : (
                             <Button
                               size="sm"
@@ -1719,6 +1747,7 @@ function Studio({ initial, logout }) {
         <>
           <h2>
             {d.mergedTest && <Badge variant="outline">已合并</Badge>}
+            {d.incremental && <Badge variant="outline">增量复审</Badge>}
             {d.projectName} !{d.mrIid} · {d.mrTitle}
           </h2>
           <p>
@@ -2052,6 +2081,7 @@ function Studio({ initial, logout }) {
         <Progress
           key={watch.id}
           task={watch}
+          stop={() => stopTask(watch.id)}
           close={() => monitor(null)}
           inspect={(r) => {
             monitor(null);

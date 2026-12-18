@@ -189,7 +189,7 @@ function Pane({ axis, lines, live }) {
   );
 }
 
-export function Progress({ task, close, inspect }) {
+export function Progress({ task, close, inspect, stop }) {
   const [mini, collapse] = useState(false),
     [wide, setWide] = useState(false),
     [lines, setLines] = useState([]),
@@ -391,9 +391,21 @@ export function Progress({ task, close, inspect }) {
               </Button>
             </div>
           ) : (
-            <p className="text-[11px] text-zinc-500">
-              实时展示模型思考、正文与工具调用；中间内容可能未经验证，最终以中文审查结果为准。
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] text-zinc-500">
+                实时展示模型思考、正文与工具调用；中间内容可能未经验证，最终以中文审查结果为准。
+              </p>
+              {stop && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 border-red-500/40 bg-transparent text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                  onClick={stop}
+                >
+                  停止任务
+                </Button>
+              )}
+            </div>
           )}
         </CardContent>
       )}

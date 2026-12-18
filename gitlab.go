@@ -80,42 +80,46 @@ func (j *Job) ignored(f string) bool {
 	}
 	return false
 }
+func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, count, skipped, chars *int, partial *bool) {
+	for _, d := range changes {
+		f := str(d["new_path"])
+		if f == "" {
+			f = str(d["old_path"])
+		}
+		if j.ignored(f) {
+			*skipped = *skipped + 1
+			continue
+		}
+		chunk := fmt.Sprintf("--- a/%s\n+++ b/%s\n%s\n", d["old_path"], f, d["diff"])
+		n := len([]rune(chunk))
+		if str(d["diff"]) == "" || d["collapsed"] == true || d["too_large"] == true || *chars+n > limit {
+			*partial = true
+			*skipped = *skipped + 1
+			continue
+		}
+		*count = *count + 1
+		text.WriteString(chunk)
+		*chars = *chars + n
+	}
+}
+
+func (j *Job) diffLimit() int {
+	limit := num(j.c.Options["maxDiffChars"])
+	if limit <= 0 {
+		limit = 35000
+	}
+	return intEnv("MAX_DIFF_CHARS", limit)
+}
+
 func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 	const (
 		diffPageSize = 30
 		maxDiffPages = 67
 	)
 	var text strings.Builder
-	count, skipped := 0, 0
+	count, skipped, chars := 0, 0, 0
 	partial := false
-	limit := num(j.c.Options["maxDiffChars"])
-	if limit <= 0 {
-		limit = 35000
-	}
-	limit = intEnv("MAX_DIFF_CHARS", limit)
-	chars := 0
-	appendChanges := func(changes []M) {
-		for _, d := range changes {
-			f := str(d["new_path"])
-			if f == "" {
-				f = str(d["old_path"])
-			}
-			if j.ignored(f) {
-				skipped++
-				continue
-			}
-			chunk := fmt.Sprintf("--- a/%s\n+++ b/%s\n%s\n", d["old_path"], f, d["diff"])
-			n := len([]rune(chunk))
-			if str(d["diff"]) == "" || d["collapsed"] == true || d["too_large"] == true || chars+n > limit {
-				partial = true
-				skipped++
-				continue
-			}
-			count++
-			text.WriteString(chunk)
-			chars += n
-		}
-	}
+	limit := j.diffLimit()
 	for page := 1; page <= maxDiffPages; page++ {
 		var changes []M
 		if e := gl(ctx, j.h, fmt.Sprintf("%s/diffs?per_page=%d&page=%d", j.base, diffPageSize, page), "GET", nil, &changes); e != nil {
@@ -124,13 +128,13 @@ func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 					Changes []M `json:"changes"`
 				}
 				if fe := gl(ctx, j.h, j.base+"/changes", "GET", nil, &fallback); fe == nil {
-					appendChanges(fallback.Changes)
+					j.collectChanges(fallback.Changes, &text, limit, &count, &skipped, &chars, &partial)
 					break
 				}
 			}
 			return "", e
 		}
-		appendChanges(changes)
+		j.collectChanges(changes, &text, limit, &count, &skipped, &chars, &partial)
 		if len(changes) < diffPageSize {
 			break
 		}
@@ -147,7 +151,41 @@ func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 	j.record["partial"] = partial
 	j.record["fileCount"] = count
 	j.record["skippedCount"] = skipped
+	j.record["incremental"] = false
 	return text.String(), nil
+}
+
+func (j *Job) incrementalDiff(ctx context.Context, mr, last M) (string, bool, error) {
+	prev, cur := str(last["commitSha"]), str(mr["sha"])
+	prevBase := str(last["baseSha"])
+	curBase := str(obj(mr["diff_refs"])["base_sha"])
+	if prev == "" || prev == cur || !shaPattern.MatchString(prev) || !shaPattern.MatchString(cur) || last["status"] != "success" || last["partial"] == true || prevBase == "" || curBase == "" || prevBase != curBase {
+		return "", false, nil
+	}
+	id := num(mr["source_project_id"])
+	if id < 1 {
+		id = num(j.p["id"])
+	}
+	var cmp struct {
+		Diffs          []M  `json:"diffs"`
+		CompareTimeout bool `json:"compare_timeout"`
+		Overflow       bool `json:"overflow"`
+	}
+	if e := gl(ctx, j.h, fmt.Sprintf("/projects/%d/repository/compare?from=%s&to=%s&straight=true", id, prev, cur), "GET", nil, &cmp); e != nil || cmp.CompareTimeout || cmp.Overflow || len(cmp.Diffs) == 0 {
+		return "", false, nil
+	}
+	var text strings.Builder
+	count, skipped, chars := 0, 0, 0
+	partial := false
+	j.collectChanges(cmp.Diffs, &text, j.diffLimit(), &count, &skipped, &chars, &partial)
+	if count == 0 {
+		return "", false, nil
+	}
+	j.record["partial"] = partial
+	j.record["fileCount"] = count
+	j.record["skippedCount"] = skipped
+	j.record["incremental"] = true
+	return text.String(), true, nil
 }
 
 var issues = regexp.MustCompile(`#([0-9]+)`)
@@ -236,6 +274,9 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 	if mode != "" && policy != mode && policy != mode+"审查" {
 		meta += " · " + safe(mode) + "审查"
 	}
+	if r["incremental"] == true {
+		meta += " · 增量复审"
+	}
 	fmt.Fprintf(&report, "%s\n## pi agent CR · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
 	for _, axis := range []string{"standards", "spec"} {
 		if axis == "spec" && r["specSkipped"] == true {
@@ -318,6 +359,7 @@ func (j *Job) review(ctx context.Context) error {
 	r["commitSha"] = mr["sha"]
 	r["mrTitle"] = mr["title"]
 	r["url"] = mr["web_url"]
+	r["baseSha"] = str(obj(mr["diff_refs"])["base_sha"])
 	key := fmt.Sprintf("%s:%d", j.lock, j.policy)
 	var data []byte
 	var last M
@@ -345,9 +387,21 @@ func (j *Job) review(ctx context.Context) error {
 		r["status"] = "success"
 		return nil
 	}
-	diff, e := j.diff(ctx, mr)
-	if e != nil {
-		return e
+	var diff string
+	incremental := false
+	if !test && last["status"] == "success" && !strings.HasPrefix(str(r["triggerReason"]), "manual") {
+		var ok bool
+		diff, ok, e = j.incrementalDiff(ctx, mr, last)
+		if e != nil {
+			return e
+		}
+		incremental = ok
+	}
+	if !incremental {
+		diff, e = j.diff(ctx, mr)
+		if e != nil {
+			return e
+		}
 	}
 	dir, e := os.MkdirTemp("", "pi-cr-")
 	if e != nil {

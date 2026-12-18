@@ -39,6 +39,9 @@ type Job struct {
 	key, lock, base, sha, taskID string
 	policy                       int
 	done                         chan struct{}
+	ctx                          context.Context
+	cancel                       context.CancelFunc
+	stopped                      atomic.Bool
 }
 
 func intEnv(key string, fallback int) int {
@@ -98,7 +101,8 @@ func submit(c Config, i, iid, id int, reason, sha string) (*Job, error) {
 		return nil, errors.New("审查队列已满")
 	}
 	r := M{"mergedTest": reason == "manual:merged", "id": uid(), "instance": p["instance"], "projectId": p["id"], "projectName": p["name"], "origin": h["url"], "policy": id, "policyName": rule["name"], "mrIid": iid, "model": rule["model"], "commitSha": sha, "mode": rule["mode"], "triggerReason": reason, "status": "queued", "createdAt": time.Now().UTC()}
-	j := &Job{0, &Progress{}, c, p, h, rule, r, key, lock, base, sha, str(r["id"]), id, make(chan struct{})}
+	ctx, cancel := context.WithCancel(workerCtx)
+	j := &Job{live: &Progress{}, c: c, p: p, h: h, rule: rule, record: r, key: key, lock: lock, base: base, sha: sha, taskID: str(r["id"]), policy: id, done: make(chan struct{}), ctx: ctx, cancel: cancel}
 	if e := j.save(); e != nil {
 		return nil, e
 	}
@@ -107,6 +111,50 @@ func submit(c Config, i, iid, id int, reason, sha string) (*Job, error) {
 	queue = append(queue, j)
 	pump()
 	return j, nil
+}
+
+func stopJob(id string) error {
+	mu.Lock()
+	var job *Job
+	for _, j := range jobs {
+		if j.taskID == id {
+			job = j
+			break
+		}
+	}
+	if job == nil {
+		mu.Unlock()
+		return errors.New("任务已结束或不存在")
+	}
+	job.stopped.Store(true)
+	if job.cancel != nil {
+		job.cancel()
+	}
+	queued := false
+	for idx, q := range queue {
+		if q == job {
+			copy(queue[idx:], queue[idx+1:])
+			queue[len(queue)-1] = nil
+			queue = queue[:len(queue)-1]
+			queued = true
+			break
+		}
+	}
+	if queued {
+		delete(jobs, job.key)
+		job.record["status"] = "cancelled"
+		job.record["error"] = "已手动停止"
+		job.record["finishedAt"] = time.Now().UTC()
+		job.live.add("", "stage", "已手动停止")
+		if e := job.save(); e != nil {
+			log.Print(e)
+		}
+		wg.Done()
+		close(job.done)
+		pump()
+	}
+	mu.Unlock()
+	return nil
 }
 
 // One global FIFO for all projects and trigger types. Caller holds mu.
@@ -145,17 +193,24 @@ func (j *Job) run() {
 		pump()
 		mu.Unlock()
 	}()
-	ctx, stop := context.WithCancel(workerCtx)
+	ctx := j.ctx
+	var stop context.CancelFunc
 	if sec := optIntEnv("CR_JOB_SECONDS", 0); sec > 0 {
-		ctx, stop = context.WithTimeout(workerCtx, time.Duration(sec)*time.Second)
+		ctx, stop = context.WithTimeout(ctx, time.Duration(sec)*time.Second)
+		defer stop()
 	}
-	defer stop()
+	if j.cancel != nil {
+		defer j.cancel()
+	}
 	j.record["status"] = "running"
 	j.record["stage"] = "读取差异"
 	if e := j.save(); e != nil {
 		panic(e)
 	}
-	if e := j.review(ctx); e != nil {
+	if e := j.review(ctx); j.stopped.Load() {
+		j.record["error"] = "已手动停止"
+		j.record["status"] = "cancelled"
+	} else if e != nil {
 		j.record["error"] = e.Error()
 		j.record["status"] = "failed"
 	}
@@ -297,6 +352,14 @@ func api(w http.ResponseWriter, r *http.Request) error {
 			reply(w, 200, v)
 		case "GET progress":
 			return streamJob(w, r)
+		case "POST stop":
+			if str(b["id"]) == "" {
+				return bad
+			}
+			if e := stopJob(str(b["id"])); e != nil {
+				return e
+			}
+			reply(w, 200, M{"status": "stopped"})
 		case "GET mrs":
 			state := strings.TrimSpace(r.URL.Query().Get("state"))
 			if state == "" {

@@ -217,6 +217,9 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 				}
 				p.add(axis, "stage", "模型中止："+modelErr)
 				output = ""
+			} else if event.Message.StopReason == "length" && strings.TrimSpace(output) == "" {
+				modelErr = "模型输出达到 token 上限"
+				p.add(axis, "stage", modelErr)
 			}
 		}
 	}
