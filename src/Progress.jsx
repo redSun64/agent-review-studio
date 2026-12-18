@@ -557,16 +557,21 @@ function ThinkingBlock({ text, active }) {
 
 function groupTimeline(lines) {
   const items = [];
+  const pendingTools = [];
   for (let i = 0; i < lines.length; i++) {
     const cur = lines[i];
     if (cur.kind === "tool") {
-      const next = lines[i + 1];
-      if (next && next.kind === "result") {
-        items.push({ kind: "tool_group", tool: cur, result: next });
-        i++;
-      } else {
-        items.push({ kind: "tool_group", tool: cur, result: null });
+      const entry = { kind: "tool_group", tool: cur, result: null };
+      items.push(entry);
+      pendingTools.push(entry);
+      continue;
+    }
+    if (cur.kind === "result") {
+      if (pendingTools.length > 0) {
+        pendingTools.shift().result = cur;
+        continue;
       }
+      items.push({ kind: "orphan_result", result: cur });
       continue;
     }
     items.push(cur);
@@ -584,7 +589,7 @@ function TimelineBody({ items, live }) {
     );
   }
   return (
-    <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[5px] before:top-3 before:w-px before:bg-zinc-200/80">
+    <div className="relative min-w-0 space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[5px] before:top-3 before:w-px before:bg-zinc-200/80">
       {items.map((x, i) => {
         const isLast = i === items.length - 1;
         const dotCls =
@@ -599,7 +604,7 @@ function TimelineBody({ items, live }) {
               : "bg-zinc-300 ring-white";
 
         return (
-          <div key={i} className="relative">
+          <div key={i} className="relative min-w-0">
             <span
               className={`absolute -left-4 top-3 size-2.5 rounded-full ring-4 ${dotCls}`}
             />
@@ -615,12 +620,12 @@ function TimelineBody({ items, live }) {
                 result={x.result}
                 running={live && isLast && !x.result}
               />
-            ) : x.kind === "result" ? (
-              <pre
-                className={`max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-[11px] text-zinc-700 ${SCROLLBAR_CLS}`}
-              >
-                {x.text}
-              </pre>
+            ) : x.kind === "orphan_result" ? (
+              <ToolStepRow
+                tool={{ text: "工具输出" }}
+                result={x.result}
+                running={false}
+              />
             ) : x.kind === "text" ? (
               <div className="rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 <Streamdown
@@ -934,7 +939,7 @@ export function Progress({ task, close, inspect, stop }) {
             }}
             className={`${
               wide ? "h-[min(74vh,780px)]" : "h-[min(470px,56vh)]"
-            } overflow-auto bg-[#fafafa] px-4 py-3.5 ${SCROLLBAR_CLS}`}
+            } overflow-y-auto overflow-x-hidden bg-[#fafafa] px-4 py-3.5 ${SCROLLBAR_CLS}`}
           >
             {!lines.length && !done && (
               <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-400">
