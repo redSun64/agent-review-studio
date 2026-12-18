@@ -1,0 +1,11 @@
+.env
+node_modules/
+public/
+data/*
+!data/skills.default.json
+pi-config/*
+!pi-config/models.example.json
+studio.png
+pi-agent-cr.exe
+pi-agent-cr
+test-ui.png

@@ -1,0 +1,23 @@
+services:
+  pi-review-studio:
+    build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 40s
+    ports:
+      - "${HOST_PORT:-3099}:3000"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /app/data
+      PI_AGENT_DIR: /app/pi-config
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+    volumes:
+      - ./data:/app/data
+      - ./pi-config:/app/pi-config:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

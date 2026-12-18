@@ -1,0 +1,14 @@
+pi-review:
+  stage: test
+  image: curlimages/curl:8.12.1
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
+  script:
+    - |
+      set -eu
+      sha="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      curl --silent --show-error --fail-with-body --max-time 600 \
+        --header "X-Gitlab-Token: ${PI_REVIEW_TOKEN:?}" \
+        --header "Content-Type: application/json" \
+        --data "{\"projectId\":$CI_PROJECT_ID,\"iid\":$CI_MERGE_REQUEST_IID,\"sha\":\"$sha\"}" \
+        "${PI_REVIEW_URL:?}/api/ci/review?instance=${PI_REVIEW_INSTANCE:-0}"

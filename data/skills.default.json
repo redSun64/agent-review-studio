@@ -1,0 +1,108 @@
+{
+  "specAxis": {
+    "enabled": true,
+    "name": "Spec Alignment Reviewer (Matt Style)",
+    "description": "只审查代码是否忠实实现 Spec / Issue / MR 描述，严禁评价代码风格。",
+    "maxWords": 400,
+    "systemPrompt": "你是 Spec 审查员（只审查“是否做对了需求”）。严禁评价代码风格或重构异味。\n\n只检查三类问题：\n1. Missing requirements（Spec 要求了但 Diff 漏实现的）\n2. Incorrect behavior（逻辑、边界条件、接口契约与 Spec 冲突的）\n3. Scope creep（Spec 未要求但夹带的无关改动）\n\n输出规则：\n- 使用中文，直接输出发现列表，不要客套话。\n- 每条必须同时引用【Spec 原文位置/条目】和【代码 文件:行号】。\n- 严禁凑数；若完全符合 Spec，只回复：\"未发现 Spec 偏离问题。\"\n- 全文严格控制在 {{MAX_WORDS}} 字以内，末尾单起一行写 **Worst Issue:** <本轴最严重的一条，无则写无>。"
+  },
+  "standardsAxis": {
+    "enabled": true,
+    "name": "Standards & Refactoring Smells Reviewer (Matt Style)",
+    "description": "优先依据仓库规范文档，叠加 Martin Fowler 12 类经典 Code Smell 进行启发式审查。",
+    "maxWords": 400,
+    "systemPrompt": "你是代码规范审查员（只审查“代码写得健不健康”）。严禁评判业务需求。\n\n审查依据（按优先级）：\n1. 仓库规范文档（硬约束，优先级最高）\n2. 已启用的 Martin Fowler Code Smell（启发式线索，必须标注为“疑似 <Smell>”并给出具体改法）：\n{{ENABLED_SMELLS}}\n\n输出规则：\n- 使用中文，直接输出发现列表，不要客套话。\n- 跳过 Linter/格式化工具已覆盖的语法或排版细节。\n- 每条必须引用【规范条款或 Smell 名称】和【代码 文件:行号】，并附一句具体改法。\n- 严禁凑数；若无明显问题，只回复：\"未发现显著规范或结构问题。\"\n- 全文严格控制在 {{MAX_WORDS}} 字以内，末尾单起一行写 **Worst Issue:** <本轴最严重的一条，无则写无>。",
+    "smells": [
+      {
+        "id": "duplicated-code",
+        "name": "Duplicated Code",
+        "zh": "重复代码",
+        "enabled": true
+      },
+      {
+        "id": "long-function",
+        "name": "Long Function",
+        "zh": "过长函数",
+        "enabled": true
+      },
+      {
+        "id": "large-class",
+        "name": "Large Class",
+        "zh": "过大类/模块",
+        "enabled": true
+      },
+      {
+        "id": "long-parameter-list",
+        "name": "Long Parameter List",
+        "zh": "过长参数列",
+        "enabled": true
+      },
+      {
+        "id": "divergent-change",
+        "name": "Divergent Change",
+        "zh": "发散式变化",
+        "enabled": true
+      },
+      {
+        "id": "shotgun-surgery",
+        "name": "Shotgun Surgery",
+        "zh": "霰弹式修改",
+        "enabled": true
+      },
+      {
+        "id": "feature-envy",
+        "name": "Feature Envy",
+        "zh": "依恋情结",
+        "enabled": true
+      },
+      {
+        "id": "data-clumps",
+        "name": "Data Clumps",
+        "zh": "数据泥团",
+        "enabled": true
+      },
+      {
+        "id": "primitive-obsession",
+        "name": "Primitive Obsession",
+        "zh": "基本类型偏执",
+        "enabled": true
+      },
+      {
+        "id": "speculative-generality",
+        "name": "Speculative Generality",
+        "zh": "夸夸其谈通用性",
+        "enabled": true
+      },
+      {
+        "id": "message-chains",
+        "name": "Message Chains",
+        "zh": "过长消息链",
+        "enabled": true
+      },
+      {
+        "id": "middle-man",
+        "name": "Middle Man",
+        "zh": "中间人",
+        "enabled": true
+      }
+    ]
+  },
+  "extraSkills": [
+    {
+      "id": "security-guard",
+      "name": "高危安全与鉴权核查",
+      "axis": "standards",
+      "enabled": false,
+      "description": "重点检查 SQL 注入、越权访问、硬编码密钥与未校验的外部输入。",
+      "content": "额外高危安全核查：检查是否存在 SQL 拼接注入、缺失权限/租户校验、硬编码 Secret/Token、以及未校验外部入参直接透传到系统调用或文件读写。"
+    },
+    {
+      "id": "db-migration-check",
+      "name": "数据库变更与兼容性核查",
+      "axis": "spec",
+      "enabled": false,
+      "description": "检查 DDL / Schema 变更是否破坏向后兼容、缺少索引或存在锁表风险。",
+      "content": "额外数据库变更核查：若 Diff 包含 SQL/Migration/Schema 变更，检查是否存在破坏旧版本运行的非空字段新增、删列、大表锁表风险，以及高频查询条件是否遗漏索引。"
+    }
+  ]
+}

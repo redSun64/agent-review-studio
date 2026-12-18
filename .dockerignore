@@ -1,0 +1,13 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src/
+!src/**
+!builtin/
+!builtin/**
+!*.go
+!go.mod
+!go.sum
+!readonly.mjs
