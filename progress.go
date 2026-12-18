@@ -147,6 +147,7 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 	scan.Buffer(make([]byte, 65536), 16<<20)
 	var output string
 	var current strings.Builder
+	var modelErr string
 	turns := 0
 	for scan.Scan() {
 		var event struct {
@@ -210,9 +211,11 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 				p.add(axis, "text", output)
 			}
 			if event.Message.StopReason == "error" || event.Message.StopReason == "aborted" {
-				if event.Message.ErrorMessage != "" {
-					p.add(axis, "stage", "模型中止："+event.Message.ErrorMessage)
+				modelErr = event.Message.ErrorMessage
+				if modelErr == "" {
+					modelErr = event.Message.StopReason
 				}
+				p.add(axis, "stage", "模型中止："+modelErr)
 				output = ""
 			}
 		}
@@ -226,6 +229,9 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 	}
 	if scan.Err() != nil {
 		return "", scan.Err()
+	}
+	if modelErr != "" {
+		return "", errors.New("模型调用失败：" + modelErr)
 	}
 	return output, err
 }
