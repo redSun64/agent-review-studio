@@ -28,11 +28,11 @@ GitLab MR 审查工作台。Go 负责 HTTP、GitLab 对接、SQLite、并发队�
 - 模型配置填写 Provider、协议、Base URL、API Key（直接输入，保存在 SQLite 中，编辑时留空保留；修改地址须重新填写）。新增时自动发现模型，已有 Provider 可点击自动发现或刷新，勾选后保存。支持手动补充模型 ID。已有策略引用的 Provider 须先迁移策略才能删除。新增和编辑时可直接测试连接，未选模型时仅获取列表，选中后会调用指定模型并显示耗时。修改环境变量后重启。每次运行仅生成所选 Provider 的临时 Pi 配置。
 - Skill 包支持单个 SKILL.md 的 ZIP，上传上限 2 MB，解压后文本上限 1.5 MB。入口及 references 里的 Markdown 和 TXT 用作规则，脚本不执行。使用新版本号导入更新，已有策略保持原版本。预装包来自 https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering/code-review ，MIT 许可见 builtin/code-review/LICENSE。
 - 审查策略选择模式、模型、Skill、是否复核历史问题及 CI 门禁。无模型的新环境需要先添加模型再建策略。首次导入可用模型时生成快速和深度示例策略，默认勾选 code-review。
-- 连接 GitLab 实例，直接填写 GitLab Token，保存前可测试连接，留空沿用已存令牌。权限需覆盖仓库、MR、Issue 读取和 Note 写入。设置独立 Webhook 密钥，保存后可测试。按成员仓库批量选择项目，指定默认策略、触发方式和启用状态。手动审查可指定其他策略，不改变项目默认值。
+- 连接 GitLab 实例，直接填写 GitLab Token，保存前可测试连接，留空沿用已存令牌。权限需覆盖仓库、MR、Issue 读取和 Note 写入。设置独立 Webhook 密钥，保存后可测试。按成员仓库批量选择项目，指定默认策略、触发方式和启用状态。项目配置页显示该项目的 Webhook 地址，并可选择为项目设置独立 Secret Token；留空则沿用 GitLab 实例密钥。手动审查可指定其他策略，不改变项目默认值。
 
 ## 触发和复审
 
-Webhook 使用实例配置中显示的 /webhook?instance=0，外部域名替换为实际服务地址，Secret Token 与实例一致。勾选 Merge request events。支持打开、重开、推送和草稿转就绪，可选 Comments 事件及单独一行 /review。返回 202 后在工作台查看。兼容模式同时接收 CI 和 Webhook。
+项目配置中显示 Webhook 地址 /webhook?instance=0，外部域名替换为实际服务地址；Secret Token 默认与实例一致，也可在项目配置中单独覆盖。勾选 Merge request events。支持打开、重开、推送和草稿转就绪，可选 Comments 事件及单独一行 /review。返回 202 后在工作台查看。兼容模式同时接收 CI 和 Webhook。
 
 CI 参考 gitlab-ci.example.yml。配置 PI_REVIEW_URL、PI_REVIEW_INSTANCE 和项目专用 PI_REVIEW_TOKEN。服务端实例 0 的项目 42 使用 CI_REVIEW_TOKEN_42，实例 1 的项目 42 使用 CI_REVIEW_TOKEN_1_42。不要把密钥交给不可信 MR 可修改的流水线，外部贡献场景优先使用 Webhook。CI 等待结果，失败、复核不完整、过期或触发门禁时返回 422。P0 至 P3 默认仅报告。
 

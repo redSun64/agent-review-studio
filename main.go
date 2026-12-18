@@ -392,9 +392,31 @@ func api(w http.ResponseWriter, r *http.Request) error {
 		secret = os.Getenv(prefix + strconv.Itoa(id))
 		trigger = "GitLab CI"
 	}
-	if !equal(secret, r.Header.Get("X-Gitlab-Token")) {
-		reply(w, 401, M{"error": "Unauthorized"})
-		return nil
+	provided := r.Header.Get("X-Gitlab-Token")
+	if ci {
+		if !equal(secret, provided) {
+			reply(w, 401, M{"error": "Unauthorized"})
+			return nil
+		}
+	} else {
+		authorized := false
+		for _, p := range c.Data[0] {
+			if num(p["instance"]) != instance || num(p["id"]) != id || p["on"] != true || p["trigger"] != trigger && p["trigger"] != "兼容" {
+				continue
+			}
+			expected := str(p["secret"])
+			if expected == "" {
+				expected = secret
+			}
+			if equal(expected, provided) {
+				authorized = true
+				break
+			}
+		}
+		if !authorized {
+			reply(w, 401, M{"error": "Unauthorized"})
+			return nil
+		}
 	}
 	for i, p := range c.Data[0] {
 		if num(p["instance"]) != instance || num(p["id"]) != id || p["on"] != true || p["trigger"] != trigger && p["trigger"] != "兼容" {

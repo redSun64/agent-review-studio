@@ -88,8 +88,13 @@ func env(k, d string) string {
 func current() Config { configMu.RLock(); defer configMu.RUnlock(); return config }
 func view(c Config) M {
 	d := c.Data
+	d[0] = clone(d[0])
 	d[4] = clone(d[4])
 	d[5] = clone(d[5])
+	for _, p := range d[0] {
+		p["hasSecret"] = str(p["secret"]) != ""
+		delete(p, "secret")
+	}
 	for _, p := range d[4] {
 		p["hasKey"] = str(p["env"]) != "" || str(obj(p["raw"])["apiKey"]) != ""
 		delete(p, "env")
@@ -391,7 +396,17 @@ func change(b M) (M, error) {
 					return nil, bad
 				}
 			}
+			secret := strings.TrimSpace(str(v["secret"]))
+			if strings.HasPrefix(secret, "!") || strings.ContainsAny(secret, "\r\n") {
+				return nil, errors.New("Webhook 密钥格式无效")
+			}
+			if secret == "" && old != nil {
+				secret = str(old["secret"])
+			}
 			x := M{"name": r["name"], "id": r["id"], "instance": v["instance"], "policy": v["policy"], "on": v["on"] == true, "trigger": v["trigger"]}
+			if secret != "" {
+				x["secret"] = secret
+			}
 			if i < 0 {
 				d[0] = append(d[0], x)
 			} else {

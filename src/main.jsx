@@ -946,7 +946,15 @@ function Studio({ initial, logout }) {
                 </TableCell>
                 {!compact && (
                   <>
-                    <TableCell className="px-4">{p.trigger}</TableCell>
+                    <TableCell className="px-4">
+                      <div>{p.trigger}</div>
+                      {p.trigger !== "GitLab CI" && (
+                        <code className="block text-[10px] text-muted-foreground">
+                          /webhook?instance={p.instance}
+                          {p.hasSecret ? " · 项目密钥" : " · 实例密钥"}
+                        </code>
+                      )}
+                    </TableCell>
                     <TableCell>{status(p)}</TableCell>
                     <TableCell className="px-4">
                       <Switch
@@ -1585,8 +1593,45 @@ function Studio({ initial, logout }) {
           <p className={muted}>
             {d.trigger === "Webhook"
               ? "在 MR 创建和推送时接收事件，更新同一条汇总评论。"
-              : "由 MR 流水线调用，等待审查结果后执行门禁。"}
+              : d.trigger === "兼容"
+                ? "同时接收 GitLab Webhook 和 CI 流水线触发。"
+                : "由 MR 流水线调用，等待审查结果后执行门禁。"}
           </p>
+          {d.trigger !== "GitLab CI" && (
+            <Card size="sm" className="bg-muted/40">
+              <CardContent className="space-y-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    GitLab 项目 Webhook
+                  </div>
+                  <p className={muted}>
+                    在 GitLab 项目的 Settings → Webhooks 中添加以下地址，勾选 Merge request events。
+                  </p>
+                </div>
+                <code className="block break-all">
+                  {location.origin}/webhook?instance={d.instance}
+                </code>
+                <Field name="Webhook Secret Token">
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={d.secret || ""}
+                    placeholder={
+                      d.hasSecret
+                        ? "已设置项目密钥，留空保留"
+                        : `留空沿用实例「${host.name}」的密钥`
+                    }
+                    onChange={(e) => update("secret", e.target.value)}
+                  />
+                </Field>
+                <p className={muted}>
+                  {d.hasSecret
+                    ? "当前项目使用独立 Webhook 密钥；留空保存将保留原密钥。"
+                    : `当前沿用实例「${host.name}」中配置的 Webhook 密钥，也可在此为项目单独设置。`}
+                </p>
+              </CardContent>
+            </Card>
+          )}
           <Label>
             <Switch checked={d.on} onCheckedChange={(v) => update("on", v)} />
             启用自动审查
