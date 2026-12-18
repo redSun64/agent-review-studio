@@ -9,3 +9,7 @@ studio.png
 pi-agent-cr.exe
 pi-agent-cr
 test-ui.png
+*.log
+.DS_Store
+.idea/
+.vscode/

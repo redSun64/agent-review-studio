@@ -1,53 +1,128 @@
-# pi agent CR
+# Pi Review Studio
 
-GitLab MR 审查工作台。Go 负责 HTTP、GitLab 对接、SQLite、并发队列、快照和复审。React 前端使用 shadcn/ui 和 Radix。模型执行由 Pi Coding Agent 1.10.0 CLI 承担，readonly.mjs 是深度审查的 Pi 扩展。旧设计稿和 DeepSeek 提示词仅作历史参考。
+Self-hosted GitLab merge-request review workbench powered by [Pi Coding Agent](https://github.com/earendil-works/pi).
 
-## Docker 单实例
+Pi Review Studio receives GitLab merge-request events, runs AI code reviews, follows up previously reported issues across new commits, streams the agent's thinking and tool activity live, and publishes a single maintained summary comment on each MR.
 
-1. 首次安装从 .env.example 创建 .env，设置随机 STUDIO_ADMIN_TOKEN。保留已有 .env、data 和 pi-config。配置需要的模型密钥，例如 LLM_API_KEY。
-2. Linux 预建 data 和 pi-config 目录。容器以 node 用户运行（UID 1000），给该用户 data 读写权限和 pi-config 读取权限。确认 HOST_PORT 不冲突。
-3. 运行 docker compose up -d --build。容器内端口 3000，宿主机使用 HOST_PORT。对外访问使用 HTTPS 反向代理。CI 代理超时需覆盖排队和审查时间。
-4. GET /health 检查进程，GET /readyz 检查服务接单状态和 SQLite。容器接收 SIGTERM 后停止接单，等待最多 25 秒，再取消未完成的工作。建议保留至少 40 秒终止宽限。
-5. SQLite 使用 WAL。仅运行一个副本并挂载持久本地磁盘。任务执行队列在内存中，服务重启会把中断记录标记为失败，按需重新提交。备份请停服后整体备份 data、pi-config 和 .env。配置中可能有敏感值，限制磁盘访问，优先引用环境变量。
+<p>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
+  <a href="https://github.com/earendil-works/pi"><img alt="Powered by Pi Coding Agent" src="https://img.shields.io/badge/agent-Pi%20Coding%20Agent-18181b?style=flat-square"></a>
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## 本地开发
+## Features
 
-使用 Go 1.25.3+、Node 24 和 npm。在项目根目录执行以下命令。
+- **GitLab-native workflow** — Webhook and CI triggers, project-level webhook secret, idempotent in-place MR comments, MR list with open/merged tabs.
+- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (repository snapshot with read-only `repo_search` / `repo_read` tools).
+- **Issue lifecycle tracking** — carries previous findings forward by ID, confirms fixes through follow-up reviews, and reports `未发现问题` / `N 项待处理` / `问题已收敛` / `复核不完整，待确认`.
+- **Incremental re-review** — on a new push to the same MR and policy, compares the previously reviewed SHA with the new SHA and reviews only the incremental diff, falling back to a full diff when history is missing, partial, or the target base changed.
+- **Read-only agent boundary** — deep reviews only expose search/read tools over an in-memory snapshot; no shell, no filesystem writes.
+- **Live progress viewer** — streams model thinking, assistant output, tool calls and tool results; Markdown output is rendered with [Streamdown](https://github.com/vercel/streamdown). Supports minimising, expanding, and stopping a task.
+- **Management dashboard** — review volume, discovered/open/resolved issues, severity distribution, high-risk findings, project ranking, and recently merged MRs.
+- **SQLite persistence** — single-file storage for configuration, tasks, follow-up state and admin sessions.
+- **Task control** — global FIFO queue, duplicate-task reuse, and a Stop button for running or queued jobs.
 
-    npm install -g @earendil-works/pi-coding-agent@1.10.0
-    npm ci
-    npm run build
-    go test ./...
-    go run .
+## Architecture
 
-本地默认监听 127.0.0.1，PORT 可覆盖。Windows 若无法找到全局 Pi，可用 PI_CLI_JS 指定 dist/bundle/cli.js 的绝对路径。npm test 会编译服务并用隔离目录、模拟 GitLab、模拟模型网关和真实 Pi CLI 做集成测试，使用 18765 端口。额外设置 UI_CHECK=1 并安装匹配的 Chromium 可验证界面。
+```text
+GitLab Webhook / CI / Studio UI
+              │
+              ▼
+   Go HTTP server + FIFO queue
+   ├─ GitLab REST client (MR, diffs, compare, archive, notes)
+   ├─ Prompt / Skill injection
+   ├─ Pi CLI JSON event collector ──► SSE progress viewer
+   ├─ Structured findings parser & comment publisher
+   └─ SQLite (config, tasks, review state, sessions)
+              │
+              ▼
+    Pi Coding Agent CLI (subprocess)
+    ├─ Quick: single pass, no tools
+    └─ Deep: readonly.mjs extension (repo_search / repo_read)
+```
 
-## 配置顺序
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed design.
 
-- 超级管理员用 STUDIO_ADMIN_TOKEN 登录。登录会话有效期 7 天，同一浏览器刷新或重新打开无需重复输入。退出会撤销当前会话，修改管理员令牌并重启后所有旧会话失效。首次创建 data/review.sqlite 时导入原 config.json、skills.json 的附加规则、reviews.json、mr-state.json 和 pi-config/models.json，之后以 SQLite 为准。旧双轴路由由新策略替代，已有项目按快速或深度分配默认策略，原 JSON 不改动。
-- 模型配置填写 Provider、协议、Base URL、API Key（直接输入，保存在 SQLite 中，编辑时留空保留；修改地址须重新填写）。新增时自动发现模型，已有 Provider 可点击自动发现或刷新，勾选后保存。支持手动补充模型 ID。已有策略引用的 Provider 须先迁移策略才能删除。新增和编辑时可直接测试连接，未选模型时仅获取列表，选中后会调用指定模型并显示耗时。修改环境变量后重启。每次运行仅生成所选 Provider 的临时 Pi 配置。
-- Skill 包支持单个 SKILL.md 的 ZIP，上传上限 2 MB，解压后文本上限 1.5 MB。入口及 references 里的 Markdown 和 TXT 用作规则，脚本不执行。使用新版本号导入更新，已有策略保持原版本。预装包来自 https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering/code-review ，MIT 许可见 builtin/code-review/LICENSE。
-- 审查策略选择模式、模型、Skill、是否复核历史问题及 CI 门禁。无模型的新环境需要先添加模型再建策略。首次导入可用模型时生成快速和深度示例策略，默认勾选 code-review。
-- 连接 GitLab 实例，直接填写 GitLab Token，保存前可测试连接，留空沿用已存令牌。权限需覆盖仓库、MR、Issue 读取和 Note 写入。设置独立 Webhook 密钥，保存后可测试。按成员仓库批量选择项目，指定默认策略、触发方式和启用状态。项目配置页显示该项目的 Webhook 地址和 Secret Token 设置。手动审查可指定其他策略，不改变项目默认值。
+## Quick Start (Docker)
 
-## 触发和复审
+Prerequisites: Docker 24+, Docker Compose v2.
 
-项目配置中显示 Webhook 地址 /webhook?instance=0，外部域名替换为实际服务地址；Secret Token 与 GitLab 项目 Webhook 中配置保持一致。勾选 Merge request events。支持打开、重开、推送和草稿转就绪事件触发，不再响应评论里的手动命令。返回 202 后在工作台查看。兼容模式同时接收 CI 和 Webhook。
+```bash
+cp .env.example .env
+# Edit .env:
+#   STUDIO_ADMIN_TOKEN=<random strong token>
+#   LLM_API_KEY=<key if your configured provider references it>
+docker compose up -d --build
+```
 
-CI 参考 gitlab-ci.example.yml。配置 PI_REVIEW_URL、PI_REVIEW_INSTANCE 和项目专用 PI_REVIEW_TOKEN。服务端实例 0 的项目 42 使用 CI_REVIEW_TOKEN_42，实例 1 的项目 42 使用 CI_REVIEW_TOKEN_1_42。不要把密钥交给不可信 MR 可修改的流水线，外部贡献场景优先使用 Webhook。CI 等待结果，失败、复核不完整、过期或触发门禁时返回 422。P0 至 P3 默认仅报告。
+Open `http://127.0.0.1:3099` and log in with `STUDIO_ADMIN_TOKEN`.
 
-快速模式仅提供 MR 差异、规则和历史问题，禁用工具。深度模式按源项目提交 SHA 下载一次 GitLab ZIP 快照，限制下载 64 MB、展开 80 MB、单文件 512 KB。排除二进制、链接、常见密钥文件及忽略项。仅暴露 repo_search 和 repo_read，模型无宿主机读写和命令工具。使用 Matt Pocock 包时，深度模式并行核对 Standards 和 Spec，需求参考 MR 描述、关联 Issue 和仓库文档。无依据时跳过 Spec。按 GitLab 流程适配原包的交互步骤和输出格式。默认不限制轮次、Token 预算和超时，优先跑完并产出结果：CR_MAX_TURNS、CR_TOKEN_BUDGET、CR_DEEP_TIMEOUT_MS、CR_JOB_SECONDS、REVIEW_TIMEOUT_MS 默认均不限制，只有显式设置为正整数时才启用对应上限（0 也表示不限制）。CR_THINKING 默认 medium，模型支持思考时启用并实时展示，设为 off 关闭。
+First-time setup in the UI:
 
-所有项目、Webhook、CI 和手动审查共用一条先进先出队列，一次仅执行一个 MR，含运行中最多 100 个任务。单个深度审查内的两路 Pi 仍可并行。CI 等待时间包含排队时间。每次重新读取全量 MR diff，复审基线和机器人汇总评论按实例、项目、MR、策略隔离。开启历史复核时，模型须明确处理旧编号，遗漏或截断不会判为已收敛。旧策略切换后不合并不同策略的结论。审查需将代码发送给已选模型，使用获准的网关。结论需要人工确认。
+1. Add a model Provider and select available models.
+2. Create a review strategy (Quick or Deep, provider/model, Skill packages).
+3. Connect a GitLab instance (URL + personal access token).
+4. Add projects, choose strategy and trigger mode.
+5. Copy the **project webhook URL and Secret Token** from the project configuration, then add them in the GitLab project under **Settings → Webhooks** with **Merge request events** enabled.
+6. Optionally configure CI triggers using [gitlab-ci.example.yml](gitlab-ci.example.yml).
 
+Runtime data lives in `data/` and `pi-config/`, both mounted as volumes.
 
+## Local Development
 
-## MR 列表、实时进度和输出语言
+Prerequisites: Go 1.25.3+, Node.js 24, npm.
 
-「合并请求」页按 Tab 切换未合并 / 已合并 MR，支持按项目筛选和按标题搜索最近更新的 50 条。每行显示最近一次审查结果，可直接查看详情、发起审查或重跑。已合并 MR 使用合并前源提交，仅保存 Studio 审查记录，不回写评论、不修改复审基线。若 GitLab 已清理源提交，深度模式可能无法取得快照。
+```bash
+npm install -g @earendil-works/pi-coding-agent@1.10.0
+npm ci
+npm run build
+go test ./...
+go run .
+```
 
-运行任务可点「查看进度」，手动提交后自动打开。可收起、放大或关闭，关闭不取消任务。进度使用带超管鉴权的 SSE，反向代理应禁用响应缓冲。实时展示模型思考、正文、阶段、工具调用参数与结果，正文使用 Vercel Streamdown 渲染流式 Markdown（含代码块），按任务在内存中保存最近 512 个事件。最终结果保存在 SQLite 中。模型未输出正文时显示等待状态。
+The server listens on `127.0.0.1` by default; set `PORT` to override. On Windows, if the global `pi` command is unavailable, set `PI_CLI_JS` to the absolute path of Pi's `dist/bundle/cli.js`.
 
-快速和深度模式均要求模型用简体中文描述问题、触发条件、影响、修复建议。代码标识符、文件路径和必要的引文保留原文。模型正文是草稿，最终以结构化校验后的结果为准。
+`npm test` builds the server and runs the integration test suite with an isolated directory, mock GitLab, mock model gateway, and the real Pi CLI on port `18765`. Set `UI_CHECK=1` (with a compatible Chromium available) to also verify the UI.
 
-登录页、侧栏和标签页复用 Pi 官网图标 https://pi.dev/logo-auto.svg 。
+## Environment Variables
+
+Only a small set of runtime variables is needed:
+
+| Variable | Purpose |
+| --- | --- |
+| `HOST_PORT` | Host port mapped by Docker Compose (default `3099`) |
+| `PORT` | Container/local server port (default `3000`, Compose maps to `3000`) |
+| `STUDIO_ADMIN_TOKEN` | Required super-admin login token |
+| `LLM_API_KEY` | Referenced by a provider's `env` field when configured that way |
+
+Optional limits and tuning (unset/`0` means unlimited by default, to let long reviews finish):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MAX_DIFF_CHARS` | SQLite option / `35000` | Override maximum diff characters sent to the model |
+| `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (positive integer enables) |
+| `CR_MAX_TURNS` | unlimited | Per-axis maximum tool-loop turns (positive integer enables) |
+| `CR_DEEP_TIMEOUT_MS` | unlimited | Deep review timeout in milliseconds |
+| `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | unlimited | Quick review timeout / whole job timeout |
+| `CR_THINKING` | `medium` | Thinking level for deep reviews (`off` disables) |
+| `CR_QUICK_THINKING` | `off` | Thinking level for quick reviews |
+| `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (instance prefix when `instance > 0`) |
+
+Provider credentials, GitLab tokens, project webhook secrets and review state are stored in `data/review.sqlite` and edited from the UI.
+
+## Triggers
+
+- **Webhook**: `POST /webhook?instance=0` with `X-Gitlab-Token`. Only merge-request open / reopen / push / draft-ready events trigger reviews. Comment commands such as `/review` are intentionally ignored.
+- **CI**: `POST /api/ci/review?instance=0` with `X-Gitlab-Token: <CI token>`; waits for the job and returns `422` when blocked or incomplete.
+- **Manual**: start a review or rerun a merged MR from the Studio project/MR lists.
+
+## Review Modes
+
+- **Quick**: one model turn with the diff, rules and previous findings; tools disabled.
+- **Deep**: downloads a repository snapshot at the MR head SHA, exposes only `repo_search` and `repo_read` through `readonly.mjs`, and lets the model verify code across files. With the built-in Matt Pocock `code-review` pack and a spec source, deep review runs Standards and Spec axes in parallel.
+
+Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.
+
+## License
+
+[Apache License 2.0](LICENSE)
