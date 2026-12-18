@@ -8,14 +8,22 @@ import (
 )
 
 func TestRecheck(t *testing.T) {
-	old := []any{M{"id": "prev"}}
-	for _, bad := range []string{`{"findings":[],"resolved":[]}`, `{"findings":[],"resolved":["other"]}`, `{"findings":[],"resolved":["prev","prev"]}`} {
-		if _, e := parse(bad, "standards", old); e == nil {
-			t.Fatal(bad)
+	old := []any{M{"id": "prev", "priority": "P2", "location": "a:1", "problem": "x", "fix": "y"}}
+	for _, raw := range []string{`{"findings":[],"resolved":[]}`, `{"findings":[],"resolved":["other"]}`} {
+		got, e := parse(raw, "standards", old)
+		if e != nil || len(got) != 1 || obj(got[0])["id"] != "prev" {
+			t.Fatal(raw, e, got)
 		}
 	}
-	if _, e := parse(`{"findings":[],"resolved":["prev"]}`, "standards", old); e != nil {
-		t.Fatal(e)
+	for _, raw := range []string{`{"findings":[],"resolved":["prev"]}`, `{"findings":[],"resolved":["prev","prev"]}`} {
+		got, e := parse(raw, "standards", old)
+		if e != nil || len(got) != 0 {
+			t.Fatal(raw, e, got)
+		}
+	}
+	got, e := parse(`{"findings":[{"id":"model-made-up","priority":"P2","location":"a:1","problem":"x","fix":"y"}],"resolved":[]}`, "standards", old)
+	if e != nil || len(got) != 2 {
+		t.Fatal(e, got)
 	}
 }
 func TestZip(t *testing.T) {
