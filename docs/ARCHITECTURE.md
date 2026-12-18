@@ -49,7 +49,7 @@ Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, whil
 - Uses native Pi read-only tools directly inside the worktree: `--tools read,grep,find,ls --extension guard.mjs` (no `bash`/`write`/`edit`).
 - Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery.
 - `guard.mjs` enforces `CR_MAX_TURNS` (default `20`) and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing 3 grace turns to call `submit_review`; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
-- Large diffs exceeding `CR_INLINE_DIFF_CHARS` (`25000`) switch to **Manifest-First**: per-file patches are written to `<worktree>/.pi-review-diff/` and only a compact churn-sorted manifest is placed in the initial prompt so Pi inspects files on demand via `read`/`grep`.
+- Every MR in a Git worktree receives a compact churn-sorted changed-file manifest and inspects diffs, commit history, and pre-change file versions on demand via safe read-only Git tools (`git_diff`, `git_log`, `git_show`) registered in `guard.mjs` (available to both the parent agent and `subagent` children).
 - Default thinking level is `low` (`CR_THINKING`); when Matt Pocock `code-review` is selected and a spec exists, `standards` and `spec` axes run in parallel.
 
 ## Diff Collection and Incremental Re-review

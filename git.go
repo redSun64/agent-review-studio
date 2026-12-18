@@ -314,40 +314,20 @@ func splitDiffByFile(diff string) []diffFileChunk {
 	return chunks
 }
 
-// writeDiffManifest writes per-file patches under <workDir>/.pi-review-diff/ and returns a compact
-// Manifest-First index sorted by churn descending so the agent can inspect files on demand via read/grep.
-func writeDiffManifest(workDir, diff string) (string, int, error) {
+// buildDiffManifest builds a compact Markdown manifest of changed files sorted by churn descending.
+func buildDiffManifest(diff string) (string, int) {
 	chunks := splitDiffByFile(diff)
 	if len(chunks) == 0 {
-		return "", 0, nil
-	}
-	diffRoot := filepath.Join(workDir, ".pi-review-diff")
-	if err := os.MkdirAll(diffRoot, 0700); err != nil {
-		return "", 0, err
+		return "", 0
 	}
 	sort.SliceStable(chunks, func(i, j int) bool {
 		return (chunks[i].added + chunks[i].deleted) > (chunks[j].added + chunks[j].deleted)
 	})
-
 	var manifest strings.Builder
-	written := 0
-	for idx, ch := range chunks {
-		rel := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(ch.file, "/")))
-		if rel == "." || rel == "" || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-			rel = fmt.Sprintf("patch_%03d", idx+1)
-		}
-		patchRel := rel + ".patch"
-		dst := filepath.Join(diffRoot, patchRel)
-		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
-			continue
-		}
-		if err := os.WriteFile(dst, []byte(ch.content), 0600); err != nil {
-			continue
-		}
-		written++
-		fmt.Fprintf(&manifest, "- `%s` (+%d / -%d) -> `.pi-review-diff/%s`\n", ch.file, ch.added, ch.deleted, filepath.ToSlash(patchRel))
+	for _, ch := range chunks {
+		fmt.Fprintf(&manifest, "- `%s` (+%d / -%d)\n", ch.file, ch.added, ch.deleted)
 	}
-	return manifest.String(), written, nil
+	return manifest.String(), len(chunks)
 }
 
 func (j *Job) gitDiffRange(ctx context.Context, mr M, fromSHA, toSHA string, incremental bool) (string, error) {
@@ -374,11 +354,12 @@ func (j *Job) gitDiffRange(ctx context.Context, mr M, fromSHA, toSHA string, inc
 	return diffText, nil
 }
 
-func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string, string, func(), error) {
+func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string, extraSHAs ...string) (string, string, func(), error) {
 	noop := func() {}
 	headSHA := str(mr["sha"])
 	baseSHA := str(obj(mr["diff_refs"])["base_sha"])
-	bareDir, e := j.ensureBareRepo(ctx, mr, headSHA, baseSHA)
+	shas := append([]string{headSHA, baseSHA}, extraSHAs...)
+	bareDir, e := j.ensureBareRepo(ctx, mr, shas...)
 	if e != nil {
 		return "", "", noop, e
 	}

@@ -107,7 +107,6 @@ Optional limits and tuning (unset/`0` means unlimited by default, to let long re
 | `CR_THINKING` | `low` | Thinking level for deep reviews (`off` disables) |
 | `CR_QUICK_THINKING` | `off` | Thinking level for quick reviews |
 | `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is still serialized) |
-| `CR_INLINE_DIFF_CHARS` | `25000` | Deep-review inline diff threshold; larger diffs switch to Manifest-First (`.pi-review-diff/*.patch`) |
 | `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (instance prefix when `instance > 0`) |
 
 Provider credentials, GitLab tokens, project webhook secrets and review state are stored in `data/review.sqlite` and edited from the UI.

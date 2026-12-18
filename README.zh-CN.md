@@ -110,7 +110,6 @@ go run .
 | `CR_QUICK_THINKING` | `off` | 快速审查思考级别 |
 | `CR_MAX_CONCURRENT_JOBS` | `3` | 并发 MR 任务数（同一 MR 仍串行，新提交自动抢占取消旧任务） |
 | `CR_WEBHOOK_DEBOUNCE_SEC` | `5` | Webhook 连续 push 防抖秒数（`0` 关闭，CI/手动不防抖） |
-| `CR_INLINE_DIFF_CHARS` | `25000` | 深度审查内联 Diff 阈值，超过则自动切换为清单优先模式（补丁写入 `.pi-review-diff/` 按需读取） |
 | `CI_REVIEW_TOKEN_<projectId>` | — | CI 触发令牌（`instance > 0` 时带实例前缀） |
 
 Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存在 `data/review.sqlite` 中，通过界面维护。

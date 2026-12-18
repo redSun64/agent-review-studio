@@ -75,8 +75,7 @@ func TestPersistence(t *testing.T) {
 	}
 }
 
-func TestWriteDiffManifest(t *testing.T) {
-	dir := t.TempDir()
+func TestBuildDiffManifest(t *testing.T) {
 	diff := strings.Join([]string{
 		"diff --git a/api/small.go b/api/small.go",
 		"--- a/api/small.go",
@@ -93,17 +92,13 @@ func TestWriteDiffManifest(t *testing.T) {
 		"+const b = 3",
 		"+const c = 4",
 	}, "\n")
-	manifest, count, err := writeDiffManifest(dir, diff)
-	if err != nil || count != 2 {
-		t.Fatalf("writeDiffManifest failed: err=%v count=%d", err, count)
+	manifest, count := buildDiffManifest(diff)
+	if count != 2 {
+		t.Fatalf("buildDiffManifest failed: count=%d", count)
 	}
 	// Larger churn file should appear first in manifest.
 	if strings.Index(manifest, "web/big.tsx") > strings.Index(manifest, "api/small.go") {
 		t.Fatalf("expected higher-churn file first in manifest:\n%s", manifest)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, ".pi-review-diff", "web", "big.tsx.patch"))
-	if err != nil || !strings.Contains(string(b), "const c = 4") {
-		t.Fatalf("missing patch file: err=%v content=%q", err, string(b))
 	}
 }
 

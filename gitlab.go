@@ -458,8 +458,15 @@ func (j *Job) review(ctx context.Context) error {
 	if e = j.save(); e != nil {
 		return e
 	}
+	diffFromSHA := str(obj(mr["diff_refs"])["base_sha"])
+	diffToSHA := str(mr["sha"])
+	if incremental && shaPattern.MatchString(str(last["commitSha"])) {
+		diffFromSHA = str(last["commitSha"])
+	}
+
 	workdir := filepath.Join(dir, "repo")
-	info, spec, cleanup, e := j.prepareWorktree(ctx, mr, workdir)
+	hasGit := false
+	info, spec, cleanup, e := j.prepareWorktree(ctx, mr, workdir, diffFromSHA)
 	if e != nil {
 		j.live.add("", "stage", "Git 工作区不可用，回退归档解压："+e.Error())
 		info, spec, e = j.extractArchiveToDir(ctx, mr, workdir)
@@ -468,6 +475,7 @@ func (j *Job) review(ctx context.Context) error {
 			workdir = ""
 		}
 	} else {
+		hasGit = true
 		defer cleanup()
 	}
 
@@ -479,7 +487,7 @@ func (j *Job) review(ctx context.Context) error {
 	if j.rule["follow"] == true {
 		old = arr(last["findings"])
 	}
-	findings, axes, e := j.infer(ctx, dir, workdir, info, spec, diff, old)
+	findings, axes, e := j.infer(ctx, dir, workdir, hasGit, diffFromSHA, diffToSHA, info, spec, diff, old)
 	if e != nil {
 		return e
 	}

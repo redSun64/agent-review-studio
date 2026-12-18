@@ -1728,7 +1728,7 @@ function Studio({ initial, logout }) {
               </div>
             </div>
             <p className={muted}>
-              统一在隔离 Git 工作区运行只读工具与大 Diff 清单优先模式；轮数越少越快，轮数越多越深入。
+              统一在隔离 Git 工作区运行只读代码与 Git 工具（git_diff / git_log / git_show）；轮数越少越快，轮数越多越深入。
             </p>
           </Field>
           <Field name="思考深度">

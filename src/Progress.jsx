@@ -72,6 +72,26 @@ function summarizeTool(name, args, rawArgs) {
     const pat = args.pattern ? ` · ${args.pattern}` : "";
     return `${p}${pat}`;
   }
+  if (name === "git_diff") {
+    const paths = Array.isArray(args.paths) ? args.paths.filter(Boolean) : [];
+    const suffix = args.stat ? " (--stat)" : args.context ? ` (-U${args.context})` : "";
+    if (paths.length === 1) return `${paths[0]}${suffix}`;
+    if (paths.length > 1) return `${paths[0]} 等 ${paths.length} 项${suffix}`;
+    return args.stat ? "--stat" : "当前变更范围";
+  }
+  if (name === "git_log") {
+    const paths = Array.isArray(args.paths) ? args.paths.filter(Boolean) : [];
+    const limit = args.limit ? ` (最近 ${args.limit} 条)` : "";
+    return paths.length ? `${paths.join(", ")}${limit}` : `MR 提交历史${limit}`;
+  }
+  if (name === "git_show") {
+    const rev = args.rev ? `${String(args.rev).slice(0, 8)}:` : "";
+    if (args.path) {
+      const range = args.offset ? ` (L${args.offset}+)` : "";
+      return `${rev}${args.path}${range}`;
+    }
+    return args.rev ? String(args.rev).slice(0, 12) : "提交详情";
+  }
   if (name === "subagent") {
     const tasks = Array.isArray(args.tasks) ? args.tasks : [];
     const roles = tasks.map((t) => t?.role).filter(Boolean);
@@ -102,6 +122,24 @@ function toolMeta(name) {
         icon: FolderTree,
         label: "浏览目录",
         iconBg: "bg-teal-50 text-teal-600 ring-teal-200/70",
+      };
+    case "git_diff":
+      return {
+        icon: GitBranch,
+        label: "查看 Diff",
+        iconBg: "bg-emerald-50 text-emerald-600 ring-emerald-200/70",
+      };
+    case "git_log":
+      return {
+        icon: Clock,
+        label: "提交历史",
+        iconBg: "bg-amber-50 text-amber-600 ring-amber-200/70",
+      };
+    case "git_show":
+      return {
+        icon: FileCode2,
+        label: "历史版本",
+        iconBg: "bg-cyan-50 text-cyan-600 ring-cyan-200/70",
       };
     case "subagent":
       return {
