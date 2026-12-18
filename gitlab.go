@@ -319,24 +319,28 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 			report.WriteString("\n> 未完整审查文件：" + safe(strings.Join(shown, "、")) + "\n")
 		}
 	}
-	for _, axis := range []string{"standards", "spec"} {
-		if axis == "spec" && r["specSkipped"] == true {
-			report.WriteString("\n### 需求一致性\n未找到需求依据，跳过本轮需求核对。\n")
+	var allItems []M
+	for _, f := range arr(r["findings"]) {
+		if m := obj(f); m != nil {
+			allItems = append(allItems, m)
 		}
-		var items []M
-		for _, f := range arr(r["findings"]) {
-			if obj(f)["axis"] == axis {
-				items = append(items, obj(f))
+	}
+	fmt.Fprintf(&report, "\n### 审查发现 · %d 项\n", len(allItems))
+	slices.SortStableFunc(allItems, func(a, b M) int { return strings.Compare(str(a["priority"]), str(b["priority"])) })
+	for _, f := range allItems {
+		cat := strings.TrimSpace(str(f["category"]))
+		if cat == "" {
+			if f["axis"] == "spec" {
+				cat = "需求一致性"
+			} else if f["axis"] == "standards" {
+				cat = "代码规范"
 			}
 		}
-		if !slices.Contains(axes, axis) && len(items) == 0 {
-			continue
+		catTag := ""
+		if cat != "" {
+			catTag = " [" + safe(cat) + "]"
 		}
-		fmt.Fprintf(&report, "\n### %s · %d 项\n", map[string]string{"standards": "代码规范", "spec": "需求一致性"}[axis], len(items))
-		slices.SortStableFunc(items, func(a, b M) int { return strings.Compare(str(a["priority"]), str(b["priority"])) })
-		for _, f := range items {
-			fmt.Fprintf(&report, "- **%s** `%s` (%s)\n  - 问题：%s\n  - 修复：%s\n", f["priority"], safe(f["location"]), safe(f["id"]), commentText(f["problem"], 600), commentText(f["fix"], 400))
-		}
+		fmt.Fprintf(&report, "- **%s**%s `%s` (%s)\n  - 问题：%s\n  - 修复：%s\n", f["priority"], catTag, safe(f["location"]), safe(f["id"]), commentText(f["problem"], 600), commentText(f["fix"], 400))
 	}
 	for _, x := range arr(r["resolved"]) {
 		fmt.Fprintf(&report, "\n- ✅ 已解决 %s (%s)\n", safe(obj(x)["problem"]), safe(obj(x)["id"]))
@@ -450,16 +454,15 @@ func (j *Job) review(ctx context.Context) error {
 	}
 	defer os.RemoveAll(dir)
 
-	checkSpec := policyCheckSpec(j.rule)
 	r["stage"] = "准备 Git 工作区"
 	if e = j.save(); e != nil {
 		return e
 	}
 	workdir := filepath.Join(dir, "repo")
-	info, spec, cleanup, e := j.prepareWorktree(ctx, mr, workdir, checkSpec)
+	info, spec, cleanup, e := j.prepareWorktree(ctx, mr, workdir)
 	if e != nil {
 		j.live.add("", "stage", "Git 工作区不可用，回退归档解压："+e.Error())
-		info, spec, e = j.extractArchiveToDir(ctx, mr, workdir, checkSpec)
+		info, spec, e = j.extractArchiveToDir(ctx, mr, workdir)
 		if e != nil {
 			j.live.add("", "stage", "归档解压失败，回退为纯 Diff 模式："+e.Error())
 			workdir = ""
@@ -486,7 +489,7 @@ func (j *Job) review(ctx context.Context) error {
 		if slices.ContainsFunc(findings, func(y any) bool { return obj(y)["id"] == f["id"] }) {
 			continue
 		}
-		if r["partial"] == true || !slices.Contains(axes, str(f["axis"])) {
+		if r["partial"] == true {
 			r["partial"] = true
 			findings = append(findings, x)
 		} else {

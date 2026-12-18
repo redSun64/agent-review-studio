@@ -98,13 +98,6 @@ func policyMaxTurns(rule M) int {
 	return optIntEnv("CR_MAX_TURNS", 12)
 }
 
-func policyCheckSpec(rule M) bool {
-	if v, ok := rule["checkSpec"].(bool); ok {
-		return v
-	}
-	return str(rule["mode"]) == "深度"
-}
-
 func policyThinking(rule M) string {
 	if s := strings.TrimSpace(str(rule["thinking"])); s != "" {
 		return s
@@ -249,8 +242,8 @@ func initStore() error {
 			}
 		}
 		d[1] = append(d[1],
-			M{"name": "轻量审查", "maxTurns": 6, "thinking": "off", "checkSpec": false, "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
-			M{"name": "深度审查", "maxTurns": 20, "thinking": "low", "checkSpec": true, "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
+			M{"name": "轻量审查", "maxTurns": 6, "thinking": "off", "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
+			M{"name": "深度审查", "maxTurns": 20, "thinking": "low", "provider": p["name"], "model": model, "skills": []any{0}, "gate": "仅报告", "follow": true},
 		)
 	}
 	for _, item := range arr(opts["projects"]) {
@@ -477,7 +470,7 @@ func change(b M) (M, error) {
 			return nil, errors.New("思考级别仅支持 off / low / medium / high")
 		}
 		v["thinking"] = th
-		v["checkSpec"] = policyCheckSpec(v)
+		delete(v, "checkSpec")
 		delete(v, "mode")
 		for _, s := range arr(v["skills"]) {
 			if at(d[3], num(s)) == nil {

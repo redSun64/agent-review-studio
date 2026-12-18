@@ -120,13 +120,11 @@ const desc = [
   "展示审查成果、AI 发现的问题统计和最近合并的 MR。",
 ];
 const policyTurns = (r) => r?.maxTurns || (r?.mode === "深度" ? 20 : 6);
-const policySpec = (r) => (typeof r?.checkSpec === "boolean" ? r.checkSpec : r?.mode === "深度");
 const policyThinking = (r) => r?.thinking || (r?.mode === "深度" ? "low" : "off");
 const policySummary = (r) => {
   const parts = [`${policyTurns(r)} 轮`];
   const th = policyThinking(r);
   if (th && th !== "off") parts.push(`思考 ${th}`);
-  if (policySpec(r)) parts.push("需求核对");
   return parts.join(" · ");
 };
 const muted = "text-muted-foreground text-xs";
@@ -576,7 +574,6 @@ function Studio({ initial, logout }) {
       {
         maxTurns: 12,
         thinking: "off",
-        checkSpec: false,
         provider: providers[0]?.name,
         model: providers[0]?.models[0],
         skills: [0],
@@ -1744,13 +1741,7 @@ function Studio({ initial, logout }) {
               </TabsList>
             </Tabs>
           </Field>
-          <Label>
-            <Switch
-              checked={policySpec(d)}
-              onCheckedChange={(v) => update("checkSpec", v)}
-            />
-            核对需求一致性（拉取提交记录、Issue 与 Spec 文档）
-          </Label>
+
           <Field name="Provider">
             <Choice
               label="Provider"
@@ -1808,7 +1799,7 @@ function Studio({ initial, logout }) {
             <Card key={f.id}>
               <CardHeader>
                 <CardTitle>
-                  {f.priority} · {f.axis === "spec" ? "需求一致性" : "代码规范"}{" "}
+                  {f.priority} · {f.category || (f.axis === "spec" ? "需求一致性" : f.axis === "standards" ? "代码规范" : "审查发现")}{" "}
                   · {f.location}
                 </CardTitle>
               </CardHeader>

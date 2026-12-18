@@ -4,7 +4,6 @@ import {
   Maximize2,
   Minimize2,
   X,
-  Brain,
   Wrench,
   ChevronDown,
   ChevronRight,
@@ -19,19 +18,21 @@ import {
   Code2,
   Clock,
   Square,
+  GitBranch,
+  Layers,
 } from "lucide-react";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { Button } from "@/components/ui/button";
 
 const SCROLLBAR_CLS =
-  "[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-700/50 hover:[&::-webkit-scrollbar-thumb]:bg-zinc-600/80";
+  "[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300/75 hover:[&::-webkit-scrollbar-thumb]:bg-zinc-400/90";
 
 const PRIORITY_STYLE = {
-  P0: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-  P1: "border-orange-500/40 bg-orange-500/15 text-orange-300",
-  P2: "border-amber-500/35 bg-amber-500/10 text-amber-300",
-  P3: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
+  P0: "border-rose-200 bg-rose-50 text-rose-700",
+  P1: "border-orange-200 bg-orange-50 text-orange-700",
+  P2: "border-amber-200 bg-amber-50 text-amber-700",
+  P3: "border-zinc-200 bg-zinc-100 text-zinc-700",
 };
 
 function parseToolCall(text) {
@@ -71,6 +72,11 @@ function summarizeTool(name, args, rawArgs) {
     const pat = args.pattern ? ` · ${args.pattern}` : "";
     return `${p}${pat}`;
   }
+  if (name === "subagent") {
+    const tasks = Array.isArray(args.tasks) ? args.tasks : [];
+    const roles = tasks.map((t) => t?.role).filter(Boolean);
+    return roles.length ? roles.join(" / ") : `${tasks.length} 个子任务`;
+  }
   return rawArgs.slice(0, 90);
 }
 
@@ -78,15 +84,37 @@ function toolMeta(name) {
   switch (name) {
     case "read":
     case "repo_read":
-      return { icon: FileCode2, label: "读取文件", accent: "text-sky-400" };
+      return {
+        icon: FileCode2,
+        label: "读取文件",
+        iconBg: "bg-sky-50 text-sky-600 ring-sky-200/70",
+      };
     case "grep":
     case "repo_search":
-      return { icon: Search, label: "搜索代码", accent: "text-violet-400" };
+      return {
+        icon: Search,
+        label: "搜索代码",
+        iconBg: "bg-violet-50 text-violet-600 ring-violet-200/70",
+      };
     case "find":
     case "ls":
-      return { icon: FolderTree, label: "浏览目录", accent: "text-cyan-400" };
+      return {
+        icon: FolderTree,
+        label: "浏览目录",
+        iconBg: "bg-teal-50 text-teal-600 ring-teal-200/70",
+      };
+    case "subagent":
+      return {
+        icon: Layers,
+        label: "并行子代理",
+        iconBg: "bg-indigo-50 text-indigo-600 ring-indigo-200/70",
+      };
     default:
-      return { icon: Wrench, label: name, accent: "text-zinc-400" };
+      return {
+        icon: Wrench,
+        label: name,
+        iconBg: "bg-zinc-100 text-zinc-600 ring-zinc-200/70",
+      };
   }
 }
 
@@ -150,29 +178,35 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
 
   return (
     <div
-      className={`overflow-hidden rounded-xl border transition-colors ${
+      className={`overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors ${
         err
-          ? "border-rose-500/35 bg-rose-950/20"
-          : "border-emerald-500/25 bg-emerald-950/15"
+          ? "border-rose-200 bg-rose-50/40"
+          : "border-emerald-200/90 bg-white"
       }`}
     >
-      <div className="flex items-center gap-2 px-3 py-2">
+      <div
+        className={`flex items-center gap-2.5 px-3.5 py-2.5 ${
+          err ? "bg-rose-50/60" : "bg-emerald-50/55"
+        }`}
+      >
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           {running ? (
-            <Loader2 className="size-3.5 shrink-0 animate-spin text-emerald-400" />
+            <Loader2 className="size-4 shrink-0 animate-spin text-emerald-600" />
           ) : err ? (
-            <AlertCircle className="size-3.5 shrink-0 text-rose-400" />
+            <AlertCircle className="size-4 shrink-0 text-rose-600" />
           ) : (
-            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
           )}
           <span
-            className={`text-[12px] font-medium ${err ? "text-rose-200" : "text-emerald-200"}`}
+            className={`text-[12.5px] font-semibold ${
+              err ? "text-rose-800" : "text-emerald-900"
+            }`}
           >
-            {err ? "审查结果校验未通过" : "已提交结构化审查结果"}
+            {err ? "审查结果校验未通过" : "已提交审查结论"}
           </span>
           <div className="flex flex-wrap items-center gap-1">
             {["P0", "P1", "P2", "P3"].map(
@@ -180,19 +214,19 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
                 counts[p] > 0 && (
                   <span
                     key={p}
-                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] leading-none ${PRIORITY_STYLE[p]}`}
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-medium leading-none ${PRIORITY_STYLE[p]}`}
                   >
                     {p} ×{counts[p]}
                   </span>
                 ),
             )}
             {findings.length === 0 && !err && (
-              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] leading-none text-emerald-300">
+              <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-medium leading-none text-emerald-700">
                 无新增问题
               </span>
             )}
             {resolved.length > 0 && (
-              <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] leading-none text-sky-300">
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-medium leading-none text-sky-700">
                 已解决 {resolved.length}
               </span>
             )}
@@ -201,10 +235,10 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
         <button
           type="button"
           onClick={() => setShowRaw((v) => !v)}
-          className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] transition-colors ${
+          className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors ${
             showRaw
-              ? "bg-zinc-800 text-zinc-200"
-              : "text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-300"
+              ? "bg-zinc-900 text-white"
+              : "text-zinc-500 hover:bg-white/80 hover:text-zinc-800"
           }`}
           title="查看原始 JSON"
         >
@@ -214,7 +248,7 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-300"
+          className="rounded-lg p-1 text-zinc-500 hover:bg-white/80 hover:text-zinc-800"
         >
           {expanded ? (
             <ChevronDown className="size-3.5" />
@@ -225,46 +259,144 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
       </div>
 
       {err && (
-        <div className="border-t border-rose-500/20 px-3 py-2 text-[11px] leading-5 text-rose-200/90">
+        <div className="border-t border-rose-200/80 px-3.5 py-2.5 text-[12px] leading-5 text-rose-700">
           {result.text}
         </div>
       )}
 
       {expanded && showRaw && (
         <pre
-          className={`max-h-60 overflow-auto whitespace-pre-wrap break-all border-t border-zinc-800/80 bg-zinc-950/70 px-3 py-2.5 font-mono text-[11px] leading-5 text-zinc-300 ${SCROLLBAR_CLS}`}
+          className={`max-h-60 overflow-auto whitespace-pre-wrap break-all border-t border-zinc-200/80 bg-zinc-50 px-3.5 py-2.5 font-mono text-[11px] leading-5 text-zinc-700 ${SCROLLBAR_CLS}`}
         >
           {args ? JSON.stringify(args, null, 2) : rawArgs}
         </pre>
       )}
 
       {expanded && !showRaw && findings.length > 0 && (
-        <div className="divide-y divide-zinc-800/70 border-t border-zinc-800/70 bg-zinc-950/40">
+        <div className="divide-y divide-zinc-100 border-t border-zinc-200/70 bg-white">
           {findings.map((f, idx) => (
-            <div key={idx} className="space-y-1.5 px-3 py-2.5">
+            <div key={idx} className="space-y-1.5 px-3.5 py-3">
               <div className="flex items-start gap-2">
                 <span
-                  className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none ${
+                  className={`mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
                     PRIORITY_STYLE[f.priority] || PRIORITY_STYLE.P3
                   }`}
                 >
                   {f.priority || "P3"}
                 </span>
-                <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-zinc-300">
+                {f.category && (
+                  <span className="mt-0.5 shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium leading-none text-zinc-600">
+                    {f.category}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 break-all font-mono text-[11.5px] font-medium text-zinc-700">
                   {f.location}
                 </span>
               </div>
-              <p className="font-sans text-[12px] leading-5 text-zinc-200">
+              <p className="font-sans text-[12.5px] leading-relaxed text-zinc-800">
                 {f.problem}
               </p>
               {f.fix && (
-                <p className="rounded-md bg-zinc-900/70 px-2.5 py-1.5 font-sans text-[11px] leading-5 text-zinc-400">
-                  <span className="mr-1 font-medium text-zinc-300">建议：</span>
+                <p className="rounded-xl bg-zinc-50 px-3 py-2 font-sans text-[11.5px] leading-relaxed text-zinc-600 ring-1 ring-inset ring-zinc-200/60">
+                  <span className="mr-1 font-semibold text-zinc-700">建议：</span>
                   {f.fix}
                 </p>
               )}
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubagentStepCard({ args, result, running }) {
+  const [open, setOpen] = useState(false);
+  const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
+  const err = result?.text?.startsWith("错误：");
+
+  return (
+    <div
+      className={`overflow-hidden rounded-xl border transition-colors ${
+        err
+          ? "border-rose-200 bg-rose-50/40"
+          : "border-indigo-200/80 bg-indigo-50/35 hover:border-indigo-300/90"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2.5 px-3 py-2 text-left"
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-indigo-100/80 text-indigo-600 ring-1 ring-inset ring-indigo-200/80">
+          <Layers className="size-3.5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-medium text-zinc-800">
+              并行子代理
+            </span>
+            {tasks.map((t, idx) => (
+              <span
+                key={idx}
+                className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-200/80"
+              >
+                {t.role || `子任务 ${idx + 1}`}
+              </span>
+            ))}
+          </div>
+        </div>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px]">
+          {running && !result ? (
+            <span className="inline-flex items-center gap-1 text-indigo-600">
+              <Loader2 className="size-3 animate-spin" />
+              运行中
+            </span>
+          ) : err ? (
+            <span className="text-rose-600">失败</span>
+          ) : result ? (
+            <span className="text-zinc-500">已汇总</span>
+          ) : null}
+          {open ? (
+            <ChevronDown className="size-3.5 text-zinc-400" />
+          ) : (
+            <ChevronRight className="size-3.5 text-zinc-400" />
+          )}
+        </span>
+      </button>
+
+      {open && (
+        <div className="space-y-2.5 border-t border-indigo-200/60 bg-white px-3 py-2.5">
+          {tasks.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] font-medium text-zinc-400">
+                委派任务
+              </div>
+              {tasks.map((t, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[11.5px] leading-5 text-zinc-700 ring-1 ring-inset ring-zinc-200/60"
+                >
+                  <span className="mr-1.5 font-semibold text-indigo-700">
+                    {t.role || `子任务 ${idx + 1}`}
+                  </span>
+                  <span className="text-zinc-600">{t.prompt}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {result && (
+            <div>
+              <div className="mb-1 text-[10.5px] font-medium text-zinc-400">
+                子代理返回结论
+              </div>
+              <pre
+                className={`max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-zinc-50 px-2.5 py-2 font-sans text-[11.5px] leading-5 text-zinc-700 ring-1 ring-inset ring-zinc-200/60 ${SCROLLBAR_CLS}`}
+              >
+                {result.text}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -288,6 +420,9 @@ function ToolStepRow({ tool, result, running }) {
       />
     );
   }
+  if (name === "subagent") {
+    return <SubagentStepCard args={args} result={result} running={running} />;
+  }
 
   const meta = toolMeta(name);
   const Icon = meta.icon;
@@ -297,19 +432,25 @@ function ToolStepRow({ tool, result, running }) {
 
   return (
     <div
-      className={`overflow-hidden rounded-lg border transition-colors ${
+      className={`overflow-hidden rounded-xl border transition-colors ${
         err
-          ? "border-rose-500/30 bg-rose-950/15"
-          : "border-zinc-800/80 bg-zinc-900/40 hover:border-zinc-700/80"
+          ? "border-rose-200 bg-rose-50/40"
+          : "border-zinc-200/80 bg-white hover:border-zinc-300/90"
       }`}
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+        className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left"
       >
-        <Icon className={`size-3.5 shrink-0 ${err ? "text-rose-400" : meta.accent}`} />
-        <span className="shrink-0 text-[11px] font-medium text-zinc-300">
+        <span
+          className={`flex size-6 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${
+            err ? "bg-rose-50 text-rose-600 ring-rose-200" : meta.iconBg
+          }`}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        <span className="shrink-0 text-[12px] font-medium text-zinc-800">
           {meta.label}
         </span>
         {summary && (
@@ -317,31 +458,33 @@ function ToolStepRow({ tool, result, running }) {
             {summary}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[10px]">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px]">
           {running && !result ? (
-            <Loader2 className="size-3 animate-spin text-zinc-400" />
+            <Loader2 className="size-3.5 animate-spin text-blue-500" />
           ) : err ? (
-            <span className="text-rose-400">失败</span>
+            <span className="font-medium text-rose-600">失败</span>
           ) : result ? (
-            <span className="text-zinc-500">{lineCount} 行</span>
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">
+              {lineCount} 行
+            </span>
           ) : null}
           {open ? (
-            <ChevronDown className="size-3 text-zinc-500" />
+            <ChevronDown className="size-3.5 text-zinc-400" />
           ) : (
-            <ChevronRight className="size-3 text-zinc-500" />
+            <ChevronRight className="size-3.5 text-zinc-400" />
           )}
         </span>
       </button>
 
       {open && (
-        <div className="space-y-2 border-t border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2">
+        <div className="space-y-2 border-t border-zinc-100 bg-zinc-50/70 px-3 py-2.5">
           {rawArgs && (
             <div>
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">
-                参数
+              <div className="mb-1 text-[10.5px] font-medium text-zinc-400">
+                调用参数
               </div>
               <pre
-                className={`max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-zinc-900/80 px-2 py-1.5 font-mono text-[11px] leading-5 text-zinc-300 ${SCROLLBAR_CLS}`}
+                className={`max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-white px-2.5 py-1.5 font-mono text-[11px] leading-5 text-zinc-700 ring-1 ring-inset ring-zinc-200/70 ${SCROLLBAR_CLS}`}
               >
                 {args ? JSON.stringify(args, null, 2) : rawArgs}
               </pre>
@@ -349,14 +492,14 @@ function ToolStepRow({ tool, result, running }) {
           )}
           {result && (
             <div>
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">
-                {err ? "错误" : "输出"}
+              <div className="mb-1 text-[10.5px] font-medium text-zinc-400">
+                {err ? "错误信息" : "返回内容"}
               </div>
               <pre
-                className={`max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md px-2 py-1.5 font-mono text-[11px] leading-5 ${
+                className={`max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg px-2.5 py-1.5 font-mono text-[11px] leading-5 ring-1 ring-inset ${
                   err
-                    ? "bg-rose-950/30 text-rose-200"
-                    : "bg-zinc-900/80 text-zinc-300"
+                    ? "bg-rose-50 text-rose-700 ring-rose-200/80"
+                    : "bg-white text-zinc-700 ring-zinc-200/70"
                 } ${SCROLLBAR_CLS}`}
               >
                 {result.text}
@@ -369,40 +512,42 @@ function ToolStepRow({ tool, result, running }) {
   );
 }
 
+// Gemini-style collapsible thinking pill: always visible so the user sees live progress,
+// collapsed by default, and stays expanded once clicked.
 function ThinkingBlock({ text, active }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-800/70 bg-zinc-900/30">
+    <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-zinc-50/70 transition-colors hover:border-zinc-300/80">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-zinc-800/40"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left"
       >
-        <Brain
+        <Sparkles
           className={`size-3.5 shrink-0 ${
-            active ? "animate-pulse text-amber-400" : "text-zinc-500"
+            active ? "animate-pulse text-blue-500" : "text-zinc-400"
           }`}
         />
-        <span className="text-[11px] font-medium text-zinc-400">
-          {active ? "正在思考…" : "思考过程"}
+        <span className="text-[12px] font-medium text-zinc-600">
+          {active ? "正在思考分析…" : "显示思考过程"}
         </span>
-        <span className="ml-auto flex items-center gap-1.5 text-[10px] text-zinc-500">
+        <span className="ml-auto flex items-center gap-1.5 text-[11px] text-zinc-400">
           <span>{text.length} 字</span>
           {open ? (
-            <ChevronDown className="size-3" />
+            <ChevronDown className="size-3.5" />
           ) : (
-            <ChevronRight className="size-3" />
+            <ChevronRight className="size-3.5" />
           )}
         </span>
       </button>
       {open && (
         <div
-          className={`max-h-48 overflow-auto border-t border-zinc-800/70 px-3 py-2 ${SCROLLBAR_CLS}`}
+          className={`max-h-52 overflow-auto border-t border-zinc-200/70 bg-white/80 px-3.5 py-2.5 ${SCROLLBAR_CLS}`}
         >
           <StreamText
             text={text}
-            className="whitespace-pre-wrap break-words font-sans text-[12px] leading-5 text-zinc-400"
+            className="whitespace-pre-wrap break-words font-sans text-[12px] leading-relaxed text-zinc-600"
           />
         </div>
       )}
@@ -429,110 +574,110 @@ function groupTimeline(lines) {
   return items;
 }
 
-function Pane({ axis, lines, live }) {
-  const isSpec = axis === "spec" || axis.startsWith("spec#");
-  const shardSuffix = axis.includes("#") ? ` · 分片 ${axis.split("#")[1]}` : "";
-  const title = (isSpec ? "需求一致性" : "代码规范") + shardSuffix;
-  const sub =
-    (isSpec ? "Spec" : "Standards") +
-    (axis.includes("#") ? ` #${axis.split("#")[1]}` : "");
+function TimelineBody({ items, live }) {
+  if (!items.length) {
+    return (
+      <div className="flex items-center gap-2 py-3 text-[12px] text-zinc-400">
+        <Loader2 className="size-3.5 animate-spin text-blue-500" />
+        <span>等待模型响应…</span>
+      </div>
+    );
+  }
+  return (
+    <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[5px] before:top-3 before:w-px before:bg-zinc-200/80">
+      {items.map((x, i) => {
+        const isLast = i === items.length - 1;
+        const dotCls =
+          x.kind === "tool_group"
+            ? live && isLast && !x.result
+              ? "bg-blue-500 ring-blue-100 animate-pulse"
+              : "bg-zinc-300 ring-white"
+            : x.kind === "thinking"
+              ? live && isLast
+                ? "bg-blue-400 ring-blue-100 animate-pulse"
+                : "bg-zinc-300 ring-white"
+              : "bg-zinc-300 ring-white";
 
+        return (
+          <div key={i} className="relative">
+            <span
+              className={`absolute -left-4 top-3 size-2.5 rounded-full ring-4 ${dotCls}`}
+            />
+            {x.kind === "stage" ? (
+              <div className="py-1 text-[11.5px] font-medium text-zinc-500">
+                {x.text}
+              </div>
+            ) : x.kind === "thinking" ? (
+              <ThinkingBlock text={x.text} active={live && isLast} />
+            ) : x.kind === "tool_group" ? (
+              <ToolStepRow
+                tool={x.tool}
+                result={x.result}
+                running={live && isLast && !x.result}
+              />
+            ) : x.kind === "result" ? (
+              <pre
+                className={`max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-[11px] text-zinc-700 ${SCROLLBAR_CLS}`}
+              >
+                {x.text}
+              </pre>
+            ) : x.kind === "text" ? (
+              <div className="rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <Streamdown
+                  mode="streaming"
+                  animated
+                  isAnimating={live && isLast}
+                  parseIncompleteMarkdown
+                  className="break-words font-sans text-[13px] leading-6 text-zinc-800 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_ol]:my-1.5 [&_pre]:my-2 [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px]"
+                >
+                  {x.text}
+                </Streamdown>
+              </div>
+            ) : (
+              <div className="break-words py-1 text-[12px] text-zinc-500">
+                {x.text}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Pane({ axis, lines, live, single }) {
+  const isSpec = axis === "spec" || axis.startsWith("spec#");
+  const isStandards = axis === "standards" || axis.startsWith("standards#");
+  const title = isSpec ? "需求一致性" : isStandards ? "代码规范" : "审查轨迹";
   const items = useMemo(() => groupTimeline(lines), [lines]);
   const toolCount = useMemo(
     () => items.filter((it) => it.kind === "tool_group").length,
     [items],
   );
 
+  if (single && !isSpec && !isStandards) {
+    return <TimelineBody items={items} live={live} />;
+  }
+
   return (
-    <section className="min-w-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/25">
-      <header className="flex items-center gap-2 border-b border-zinc-800/70 bg-zinc-900/60 px-3 py-2">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200/85 bg-zinc-50/40">
+      <header className="flex items-center gap-2 border-b border-zinc-200/75 bg-white px-3.5 py-2">
         <span
           className={`size-2 rounded-full ${
-            isSpec ? "bg-sky-400" : "bg-emerald-400"
+            isSpec ? "bg-sky-500" : "bg-emerald-500"
           } ${live ? "animate-pulse" : ""}`}
         />
-        <span className="text-[12px] font-medium tracking-tight text-zinc-200">
+        <span className="text-[12.5px] font-semibold text-zinc-800">
           {title}
         </span>
-        <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-          {sub}
-        </span>
         {toolCount > 0 && (
-          <span className="ml-auto text-[10px] text-zinc-500">
-            {toolCount} 次调用
+          <span className="ml-auto rounded-full bg-zinc-100 px-2 py-0.5 text-[10.5px] font-medium text-zinc-500">
+            {toolCount} 步操作
           </span>
         )}
       </header>
-      <div className="space-y-2 p-2.5">
-        {!items.length ? (
-          <div className="flex items-center gap-2 py-2 text-[11px] text-zinc-500">
-            <Loader2 className="size-3 animate-spin" />
-            <span>等待模型响应…</span>
-          </div>
-        ) : (
-          items.map((x, i) => {
-            const isLast = i === items.length - 1;
-            if (x.kind === "stage") {
-              return (
-                <div
-                  key={i}
-                  className="flex items-center gap-2 px-1 py-0.5 text-[11px] text-zinc-500"
-                >
-                  <span className="size-1 rounded-full bg-zinc-600" />
-                  <span>{x.text}</span>
-                </div>
-              );
-            }
-            if (x.kind === "thinking") {
-              return (
-                <ThinkingBlock key={i} text={x.text} active={live && isLast} />
-              );
-            }
-            if (x.kind === "tool_group") {
-              return (
-                <ToolStepRow
-                  key={i}
-                  tool={x.tool}
-                  result={x.result}
-                  running={live && isLast && !x.result}
-                />
-              );
-            }
-            if (x.kind === "result") {
-              return (
-                <pre
-                  key={i}
-                  className={`max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-zinc-800 bg-zinc-900/50 px-2.5 py-2 font-mono text-[11px] text-zinc-300 ${SCROLLBAR_CLS}`}
-                >
-                  {x.text}
-                </pre>
-              );
-            }
-            if (x.kind === "text") {
-              return (
-                <div
-                  key={i}
-                  className="rounded-lg border border-zinc-800/60 bg-zinc-950/50 px-3 py-2"
-                >
-                  <Streamdown
-                    mode="streaming"
-                    animated
-                    isAnimating={live && isLast}
-                    parseIncompleteMarkdown
-                    className="break-words font-sans text-[12.5px] leading-6 text-zinc-200 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_ol]:my-1.5 [&_pre]:my-2"
-                  >
-                    {x.text}
-                  </Streamdown>
-                </div>
-              );
-            }
-            return (
-              <div key={i} className="break-words text-[11px] text-zinc-400">
-                {x.text}
-              </div>
-            );
-          })
-        )}
+      <div className="p-3">
+        <TimelineBody items={items} live={live} />
       </div>
     </section>
   );
@@ -625,63 +770,94 @@ export function Progress({ task, close, inspect, stop }) {
   const globalLines = lines.filter((x) => !x.axis);
   const latestStage = globalLines[globalLines.length - 1]?.text || "";
   const axes = [...new Set(lines.map((x) => x.axis).filter(Boolean))];
-  axes.sort((a, b) => (a.startsWith("standards") ? -1 : b.startsWith("standards") ? 1 : a.localeCompare(b)));
+  axes.sort((a, b) =>
+    a.startsWith("standards") ? -1 : b.startsWith("standards") ? 1 : a.localeCompare(b),
+  );
+  const totalTools = useMemo(
+    () => lines.filter((x) => x.kind === "tool").length,
+    [lines],
+  );
 
-  const statusTone = done
+  const statusBadge = done
     ? done.status === "success"
-      ? "bg-emerald-400"
-      : done.status === "cancelled"
-        ? "bg-amber-400"
-        : "bg-rose-400"
+      ? {
+          dot: "bg-emerald-500",
+          cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+          label: "已完成",
+        }
+      : done.status === "cancelled" || done.status === "superseded"
+        ? {
+            dot: "bg-amber-500",
+            cls: "border-amber-200 bg-amber-50 text-amber-700",
+            label: done.status === "superseded" ? "已取代" : "已停止",
+          }
+        : {
+            dot: "bg-rose-500",
+            cls: "border-rose-200 bg-rose-50 text-rose-700",
+            label: "失败",
+          }
     : error
-      ? "bg-rose-400"
-      : "bg-emerald-400 animate-pulse";
-
-  const statusLabel = done
-    ? done.status === "success"
-      ? "已完成"
-      : done.status === "cancelled"
-        ? "已停止"
-        : "失败"
-    : error
-      ? "已断开"
-      : "运行中";
+      ? {
+          dot: "bg-rose-500",
+          cls: "border-rose-200 bg-rose-50 text-rose-700",
+          label: "已断开",
+        }
+      : {
+          dot: "bg-blue-500 animate-pulse",
+          cls: "border-blue-200 bg-blue-50 text-blue-700",
+          label: "审查中",
+        };
 
   return (
     <div
       role="region"
       aria-label="审查进度"
-      className={`fixed bottom-4 right-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-zinc-800/90 bg-zinc-950/95 text-zinc-100 shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.06] backdrop-blur-xl transition-all duration-200 ${
+      className={`fixed bottom-4 right-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-zinc-200/90 bg-white/95 text-zinc-900 shadow-[0_20px_56px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] backdrop-blur-xl transition-all duration-200 ${
         mini
           ? "w-[min(420px,calc(100vw-32px))]"
           : wide
-            ? "w-[min(1160px,calc(100vw-32px))]"
-            : "w-[min(780px,calc(100vw-32px))]"
+            ? "w-[min(1120px,calc(100vw-32px))]"
+            : "w-[min(740px,calc(100vw-32px))]"
       }`}
     >
       {/* Header */}
-      <div className="flex items-center gap-2.5 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2.5">
-        <span className={`size-2 shrink-0 rounded-full ${statusTone}`} />
+      <div className="flex items-center gap-3 border-b border-zinc-100 bg-gradient-to-b from-zinc-50/80 to-white px-4 py-3">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-100">
+          {done ? (
+            <GitBranch className="size-4" />
+          ) : (
+            <Sparkles className="size-4 animate-pulse" />
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+            <span className="truncate text-[13.5px] font-semibold tracking-tight text-zinc-900">
               {task.name} !{task.mr}
             </span>
-            <span className="shrink-0 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-              {statusLabel}
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${statusBadge.cls}`}
+            >
+              <span className={`size-1.5 rounded-full ${statusBadge.dot}`} />
+              {statusBadge.label}
             </span>
           </div>
           {!mini && (
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
-              <span>{task.rule}</span>
-              <span className="text-zinc-600">·</span>
-              <span className="font-mono text-[10.5px] text-zinc-400">
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-zinc-500">
+              <span className="font-medium text-zinc-600">{task.rule}</span>
+              <span className="text-zinc-300">·</span>
+              <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-600">
                 {task.model}
               </span>
+              {totalTools > 0 && (
+                <>
+                  <span className="text-zinc-300">·</span>
+                  <span>{totalTools} 步工具调用</span>
+                </>
+              )}
               {!done && (
                 <>
-                  <span className="text-zinc-600">·</span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-zinc-500">
+                  <span className="text-zinc-300">·</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
                     <Clock className="size-3" />
                     {formatDuration(elapsed)}
                   </span>
@@ -696,7 +872,7 @@ export function Progress({ task, close, inspect, stop }) {
             <Button
               size="icon"
               variant="ghost"
-              className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              className="size-7 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
               aria-label={wide ? "还原窗口" : "放大窗口"}
               onClick={() => setWide(!wide)}
             >
@@ -710,7 +886,7 @@ export function Progress({ task, close, inspect, stop }) {
           <Button
             size="icon"
             variant="ghost"
-            className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            className="size-7 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
             aria-label={mini ? "展开进度" : "收起进度"}
             onClick={() => collapse(!mini)}
           >
@@ -723,7 +899,7 @@ export function Progress({ task, close, inspect, stop }) {
           <Button
             size="icon"
             variant="ghost"
-            className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            className="size-7 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
             aria-label="关闭进度"
             onClick={close}
           >
@@ -736,11 +912,13 @@ export function Progress({ task, close, inspect, stop }) {
       {!mini && (
         <>
           {latestStage && (
-            <div className="flex items-center gap-2 border-b border-zinc-800/60 bg-zinc-900/20 px-4 py-1.5 text-[11px] text-zinc-400">
-              <Sparkles className="size-3 shrink-0 text-emerald-400/80" />
+            <div className="flex items-center gap-2 border-b border-zinc-100 bg-zinc-50/70 px-4 py-1.5 text-[11.5px] text-zinc-600">
+              {!done && (
+                <Loader2 className="size-3 shrink-0 animate-spin text-blue-500" />
+              )}
               <span className="truncate">{latestStage}</span>
               {globalLines.length > 1 && (
-                <span className="ml-auto shrink-0 text-[10px] text-zinc-600">
+                <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] text-zinc-400 ring-1 ring-inset ring-zinc-200/80">
                   阶段 {globalLines.length}
                 </span>
               )}
@@ -755,38 +933,41 @@ export function Progress({ task, close, inspect, stop }) {
                 x.scrollHeight - x.scrollTop - x.clientHeight < 36;
             }}
             className={`${
-              wide ? "h-[min(74vh,780px)]" : "h-[min(460px,56vh)]"
-            } overflow-auto px-3.5 py-3 ${SCROLLBAR_CLS}`}
+              wide ? "h-[min(74vh,780px)]" : "h-[min(470px,56vh)]"
+            } overflow-auto bg-[#fafafa] px-4 py-3.5 ${SCROLLBAR_CLS}`}
           >
             {!lines.length && !done && (
-              <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-500">
-                <Loader2 className="size-4 animate-spin text-zinc-400" />
+              <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-400">
+                <Loader2 className="size-4 animate-spin text-blue-500" />
                 <span>正在连接实时审查流…</span>
               </div>
             )}
 
             {axes.length > 0 ? (
               <div
-                className={`grid items-start gap-3 ${axes.length > 1 ? "md:grid-cols-2" : ""}`}
+                className={`grid items-start gap-3 ${
+                  axes.length > 1 ? "md:grid-cols-2" : ""
+                }`}
               >
                 {axes.map((axis) => (
                   <Pane
                     key={axis}
                     axis={axis}
                     live={!done}
+                    single={axes.length === 1}
                     lines={lines.filter((x) => x.axis === axis)}
                   />
                 ))}
               </div>
             ) : (
               globalLines.length > 0 && (
-                <div className="space-y-1.5 py-1">
+                <div className="relative space-y-2 pl-4 before:absolute before:bottom-2 before:left-[5px] before:top-2 before:w-px before:bg-zinc-200">
                   {globalLines.map((x, i) => (
                     <div
                       key={i}
-                      className="flex items-center gap-2 text-[11.5px] text-zinc-400"
+                      className="relative text-[12px] text-zinc-600"
                     >
-                      <span className="size-1.5 rounded-full bg-emerald-400/70" />
+                      <span className="absolute -left-4 top-1.5 size-2.5 rounded-full bg-blue-400 ring-4 ring-[#fafafa]" />
                       <span>{x.text}</span>
                     </div>
                   ))}
@@ -796,12 +977,12 @@ export function Progress({ task, close, inspect, stop }) {
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between gap-3 border-t border-zinc-800/80 bg-zinc-900/35 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-3 border-t border-zinc-100 bg-white px-4 py-2.5">
             {error ? (
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 border-zinc-700 bg-transparent text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                className="h-7 rounded-lg text-xs"
                 onClick={() => reconnect(retry + 1)}
               >
                 {error}，重新连接
@@ -810,11 +991,11 @@ export function Progress({ task, close, inspect, stop }) {
               <>
                 <div className="flex min-w-0 items-center gap-2">
                   {done.status === "success" ? (
-                    <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                   ) : (
-                    <AlertCircle className="size-4 shrink-0 text-rose-400" />
+                    <AlertCircle className="size-4 shrink-0 text-rose-500" />
                   )}
-                  <span className="truncate text-[12.5px] font-medium text-zinc-200">
+                  <span className="truncate text-[12.5px] font-medium text-zinc-800">
                     {done.status === "success"
                       ? done.conclusion || "未发现问题"
                       : done.error || done.conclusion || done.stage || "审查结束"}
@@ -823,7 +1004,7 @@ export function Progress({ task, close, inspect, stop }) {
                 <Button
                   onClick={() => inspect(done)}
                   size="sm"
-                  className="h-7 gap-1 rounded-lg bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-white"
+                  className="h-7 gap-1 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white hover:bg-zinc-800"
                 >
                   查看完整报告
                   <ArrowUpRight className="size-3.5" />
@@ -831,14 +1012,14 @@ export function Progress({ task, close, inspect, stop }) {
               </>
             ) : (
               <>
-                <span className="truncate text-[11px] text-zinc-500">
-                  实时轨迹预览 · 最终结果以结构化审查报告为准
+                <span className="truncate text-[11.5px] text-zinc-400">
+                  实时步骤预览 · 思考过程默认折叠，点击可随时展开
                 </span>
                 {stop && (
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 shrink-0 gap-1.5 rounded-lg border-rose-500/35 bg-rose-500/10 px-2.5 text-xs text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
+                    className="h-7 shrink-0 gap-1.5 rounded-lg border-rose-200 bg-rose-50 px-2.5 text-xs text-rose-700 hover:bg-rose-100 hover:text-rose-800"
                     onClick={stop}
                   >
                     <Square className="size-2.5 fill-current" />
