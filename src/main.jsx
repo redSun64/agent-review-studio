@@ -1,4 +1,5 @@
 import { Progress } from "./Progress";
+import { Dashboard } from "./Dashboard";
 import logo from "./pi.svg";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -1002,185 +1003,20 @@ function Studio({ initial, logout }) {
     );
   }
   function overview() {
-    if (page === 7) {
-      const successReviews = reviews.filter((r) => r.status === "success");
-      const latestMap = new Map();
-      for (const r of successReviews) {
-        const key = `${r.instance ?? 0}:${r.projectId}:${r.mrIid}`;
-        if (!latestMap.has(key)) latestMap.set(key, r);
-      }
-      const latest = [...latestMap.values()];
-      const issueIds = new Set();
-      const openIds = new Set();
-      for (const r of reviews) {
-        for (const f of r.findings || []) if (f.id) issueIds.add(f.id);
-        for (const f of r.resolved || []) if (f.id) issueIds.add(f.id);
-      }
-      for (const r of latest) {
-        for (const f of r.findings || []) if (f.id) openIds.add(f.id);
-      }
-      const totalFound = issueIds.size;
-      const openIssues = openIds.size;
-      const resolved = Math.max(0, totalFound - openIssues);
-      const mergedList = [...dashMerged]
-        .sort((a, b) =>
-          String(b.mergedAt || "").localeCompare(String(a.mergedAt || "")),
-        )
-        .slice(0, 6);
-      const recent = reviews.slice(0, 5);
-      const stat = (label, value, sub) => (
-        <Card size="sm" key={label}>
-          <CardHeader className="pb-2">
-            <CardDescription>{label}</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">{value}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className={muted}>{sub}</p>
-          </CardContent>
-        </Card>
-      );
-      const latestFor = (m) =>
-        latest.find(
-          (r) =>
-            (r.instance ?? 0) === (m.instance ?? 0) &&
-            r.projectId === m.projectId &&
-            r.mrIid === m.iid,
-        );
+    if (page === 7)
       return (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {stat(
-              "已审查 MR",
-              latest.length,
-              `完成 ${successReviews.length} 次审查`,
-            )}
-            {stat("累计发现问题", totalFound, "包含待处理与已解决问题")}
-            {stat("待处理问题", openIssues, "最新一次审查仍未解决")}
-            {stat("已解决问题", resolved, "复审确认已解决")}
-          </div>
           {jobs.length > 0 && running(ps)}
-          <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-            <Card className="py-0">
-              <CardHeader className="border-b px-4 py-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <GitPullRequest className="size-4 text-emerald-700" />
-                  最近合并的 MR
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {dashLoading ? (
-                  <p className={`${muted} py-6 text-center`}>
-                    正在获取已合并 MR…
-                  </p>
-                ) : mergedList.length ? (
-                  mergedList.map((m) => {
-                    const r = latestFor(m);
-                    return (
-                      <div
-                        key={`${m.projectId}:${m.iid}`}
-                        className="flex items-center gap-3 justify-between border-b py-3 last:border-b-0 last:pb-0"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium">
-                              {m.projectName}
-                            </span>
-                            <code className="text-emerald-800">
-                              !{m.iid}
-                            </code>
-                          </div>
-                          <div
-                            className="mt-0.5 truncate text-sm"
-                            title={m.title}
-                          >
-                            {m.title}
-                          </div>
-                          <div className={muted}>
-                            {m.author ? m.author + " · " : ""}
-                            {m.mergedAt
-                              ? new Date(m.mergedAt).toLocaleString("zh-CN") +
-                                " 合并"
-                              : ""}
-                          </div>
-                        </div>
-                        {r ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-auto px-0"
-                            onClick={() =>
-                              edit({ kind: 2, index: -1, data: r })
-                            }
-                          >
-                            <Badge variant="secondary">
-                              {r.conclusion || "已完成"}
-                            </Badge>
-                          </Button>
-                        ) : (
-                          <Badge variant="outline">未审查</Badge>
-                        )}
-                      </div>
-                    );
-                  })
-                ) : (
-                  <p className={`${muted} py-6 text-center`}>
-                    暂无已合并 MR
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-            <Card className="py-0">
-              <CardHeader className="border-b px-4 py-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <History className="size-4 text-emerald-700" />
-                  最近审查
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {recent.length ? (
-                  recent.map((r) => (
-                    <Button
-                      key={r.id}
-                      variant="ghost"
-                      className="w-full h-auto justify-between gap-3 border-b rounded-none py-3 last:border-b-0 text-left"
-                      onClick={() =>
-                        ["queued", "running"].includes(r.status)
-                          ? monitor({
-                              id: r.id,
-                              name: r.projectName,
-                              mr: r.mrIid,
-                              test: r.mergedTest,
-                              rule: r.policyName,
-                              model: r.model,
-                            })
-                          : edit({ kind: 2, index: -1, data: r })
-                      }
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">
-                          {r.projectName} !{r.mrIid}
-                        </span>
-                        <span className={`block ${muted} mt-0.5`}>
-                          {r.policyName} ·{" "}
-                          {new Date(r.createdAt).toLocaleString("zh-CN")}
-                        </span>
-                      </span>
-                      <Badge variant="secondary">
-                        {r.status === "success"
-                          ? r.conclusion
-                          : states[r.status] || r.status}
-                      </Badge>
-                    </Button>
-                  ))
-                ) : (
-                  <p className={`${muted} py-6 text-center`}>暂无审查记录</p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          <Dashboard
+            reviews={reviews}
+            merged={dashMerged}
+            loading={dashLoading}
+            edit={edit}
+            monitor={monitor}
+            states={states}
+          />
         </>
       );
-    }
     if (page === 0)
       return (
         <>

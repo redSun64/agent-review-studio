@@ -454,8 +454,6 @@ func api(w http.ResponseWriter, r *http.Request) error {
 		m := obj(b["object_attributes"])
 		if b["object_kind"] == "merge_request" && (m["action"] == "open" || m["action"] == "reopen" || m["action"] == "update" && (str(m["oldrev"]) != "" || obj(obj(b["changes"])["draft"])["current"] == false)) {
 			_, e = submit(c, i, num(m["iid"]), -1, "Webhook", str(obj(m["last_commit"])["id"]))
-		} else if b["object_kind"] == "note" && m["noteable_type"] == "MergeRequest" && strings.TrimSpace(str(m["note"])) == "/review" {
-			_, e = submit(c, i, num(obj(b["merge_request"])["iid"]), -1, "manual:/review", "")
 		} else {
 			e = nil
 		}
