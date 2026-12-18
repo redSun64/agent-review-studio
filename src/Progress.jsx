@@ -165,13 +165,15 @@ function PaneLine({ x, live }) {
 }
 
 function Pane({ axis, lines, live }) {
-  const title = axis === "spec" ? "需求一致性" : "代码规范";
-  const sub = axis === "spec" ? "Spec" : "Standards";
+  const isSpec = axis === "spec" || axis.startsWith("spec#");
+  const shardSuffix = axis.includes("#") ? ` · 分片 ${axis.split("#")[1]}` : "";
+  const title = (isSpec ? "需求一致性" : "代码规范") + shardSuffix;
+  const sub = (isSpec ? "Spec" : "Standards") + (axis.includes("#") ? ` #${axis.split("#")[1]}` : "");
   return (
     <section className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/30">
       <header className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
         <span
-          className={`size-1.5 rounded-full ${axis === "spec" ? "bg-sky-400" : "bg-emerald-400"}`}
+          className={`size-1.5 rounded-full ${isSpec ? "bg-sky-400" : "bg-emerald-400"}`}
         />
         <span className="text-[11px] font-semibold tracking-wide text-zinc-200">
           {title}

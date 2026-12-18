@@ -245,13 +245,9 @@ func parse(raw, axis string, prior []any) ([]any, error) {
 	}
 	raw = strings.TrimSpace(raw)
 	text := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(raw, "```json"), "```JSON"), "```"), "```"))
-	ok := json.Unmarshal([]byte(text), &v) == nil
+	ok := json.Unmarshal([]byte(text), &v) == nil && (v.Findings != nil || v.Resolved != nil)
 	if !ok {
-		if start := strings.Index(text, "{"); start >= 0 {
-			if end := strings.LastIndex(text, "}"); end > start {
-				ok = json.Unmarshal([]byte(text[start:end+1]), &v) == nil
-			}
-		}
+		ok = extractReviewJSON(raw, &v)
 	}
 	if !ok || v.Findings == nil && v.Resolved == nil {
 		if raw == "" {
@@ -373,15 +369,12 @@ func (j *Job) infer(ctx context.Context, dir, workdir, contextText, spec, diff s
 		}
 	}
 
-	shards := []diffShard{{label: "all", diff: diff}}
-	if workdir != "" {
-		shards = splitDiffShards(
-			diff,
-			optIntEnv("CR_SHARD_MIN_LINES", 2000),
-			optIntEnv("CR_SHARD_MIN_CHARS", 25000),
-			optIntEnv("CR_MAX_SHARDS", 4),
-		)
-	}
+	shards := splitDiffShards(
+		diff,
+		optIntEnv("CR_SHARD_MIN_LINES", 2000),
+		optIntEnv("CR_SHARD_MIN_CHARS", 25000),
+		optIntEnv("CR_MAX_SHARDS", 4),
+	)
 	if len(shards) > 1 {
 		j.record["shardCount"] = len(shards)
 		j.live.add("", "stage", fmt.Sprintf("大变更自动拆分为 %d 个模块分片并发审查", len(shards)))
@@ -442,7 +435,10 @@ func (j *Job) infer(ctx context.Context, dir, workdir, contextText, spec, diff s
 				}
 			}
 
-			brief := "单轮快速审查，只依据 Diff 发现实际问题，不请求工具或需求补充。"
+			brief := "单轮快速审查，只依据 Diff 发现实际问题，不请求探索工具或需求补充。"
+			if workdir == "" && len(shards) > 1 {
+				brief += fmt.Sprintf(" 当前为你分配的是第 %d/%d 个模块分片（%s），请仅针对本分片 Diff 报告新问题。", t.idx+1, len(shards), t.shard.label)
+			}
 			if workdir != "" {
 				turnHint := ""
 				if maxTurns > 0 {
@@ -490,7 +486,7 @@ func (j *Job) infer(ctx context.Context, dir, workdir, contextText, spec, diff s
 			}
 			// Fallback wrap-up: if a deep run was stopped by budget/turns or returned non-JSON,
 			// run one fast no-tools pass with collected exploration notes so work is never wasted.
-			if e != nil && workdir != "" && ctx.Err() == nil {
+			if e != nil && ctx.Err() == nil {
 				j.live.add(t.label, "stage", "触发无工具兜底收尾，整理已有探索结论")
 				notes := collectAxisNotes(j.live, t.label, 12000)
 				wrapPrompt := "前序探索未完成（原因：" + e.Error() + "）。禁止再调用任何探索工具，请基于下方已收集记录与 Diff 完成整理，并调用 submit_review 工具提交最终简体中文结果（不要在正文中输出 JSON；参数格式为 {\"findings\":[...],\"resolved\":[]}，即使无问题也必须同时包含两个数组）。\n=== 已收集记录 ===\n" + notes + "\n=== DIFF ===\n" + clip(t.shard.diff, 25000) + "\n旧问题：" + string(encode(prior))
@@ -560,4 +556,55 @@ func collectAxisNotes(p *Progress, axis string, maxChars int) string {
 		s = strings.ToValidUTF8(s[len(s)-maxChars:], "")
 	}
 	return s
+}
+
+// extractReviewJSON scans backwards for the last balanced JSON object containing
+// findings or resolved, avoiding false failures when model text contains earlier code braces.
+func extractReviewJSON(raw string, dst any) bool {
+	type probe struct {
+		Findings []M      `json:"findings"`
+		Resolved []string `json:"resolved"`
+	}
+	tryDecode := func(candidate string) bool {
+		var pr probe
+		if json.Unmarshal([]byte(candidate), &pr) != nil || (pr.Findings == nil && pr.Resolved == nil) {
+			return false
+		}
+		return json.Unmarshal([]byte(candidate), dst) == nil
+	}
+	for end := len(raw) - 1; end >= 0; end-- {
+		if raw[end] != '}' {
+			continue
+		}
+		depth := 0
+		inStr := false
+		for i := end; i >= 0; i-- {
+			ch := raw[i]
+			if ch == '"' {
+				bs := 0
+				for j := i - 1; j >= 0 && raw[j] == '\\'; j-- {
+					bs++
+				}
+				if bs%2 == 0 {
+					inStr = !inStr
+				}
+				continue
+			}
+			if inStr {
+				continue
+			}
+			if ch == '}' {
+				depth++
+			} else if ch == '{' {
+				depth--
+				if depth == 0 {
+					if tryDecode(raw[i : end+1]) {
+						return true
+					}
+					break
+				}
+			}
+		}
+	}
+	return false
 }

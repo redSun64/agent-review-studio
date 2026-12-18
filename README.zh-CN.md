@@ -101,7 +101,7 @@ go run .
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `MAX_DIFF_CHARS` | SQLite 选项 / `35000` | 覆盖发送给模型的最大 Diff 字符数 |
+| `MAX_DIFF_CHARS` | `400000` | Diff 收集总字符上限（小于等于 35000 时会自动提升到 400000 以支持分片） |
 | `CR_TOKEN_BUDGET` | 不限制 | 深度审查每路 Token 预算（消耗到 85% 软刹车，正整数启用） |
 | `CR_MAX_TURNS` | `20` | 深度审查每路/共享最大工具轮次 |
 | `CR_DEEP_TIMEOUT_MS` | 不限制 | 深度审查超时（毫秒） |
@@ -123,7 +123,7 @@ Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存�
 
 ## 审查模式
 
-- **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，仅暴露 `submit_review` 结构化提交工具，不提供仓库访问；默认关闭思考。
+- **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，仅暴露 `submit_review` 结构化提交工具，不提供仓库访问；默认关闭思考。大 Diff 同样会拆成最多 4 个模块分片并发审查。
 - **深度模式**：维护项目级裸 Git 缓存，按 MR head SHA 检出独立 detached worktree，通过 `guard.mjs` 暴露原生 `read` / `grep` / `find` / `ls` 只读工具。选中的 Skill 包同步到任务目录并由 Pi 原生加载；大 Diff 会拆成最多 4 个模块内聚分片并发审查，触达轮次/预算时自动进行无工具收尾；基线回退可用归档解压。选择内置 Matt Pocock `code-review` 包且存在需求依据时，并行执行 Standards 与 Spec 两路审查。
 
 历史问题按 ID 传入模型；确认修复的进入「已解决」；模型返回未知或重复 ID 时会规范化处理，不会因为编号问题让整轮审查失败。

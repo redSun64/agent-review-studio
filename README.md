@@ -99,7 +99,7 @@ Optional limits and tuning (unset/`0` means unlimited by default, to let long re
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MAX_DIFF_CHARS` | SQLite option / `35000` | Override maximum diff characters sent to the model |
+| `MAX_DIFF_CHARS` | `400000` | Override diff collection character ceiling (values <= 35000 are raised to 400000 for sharding) |
 | `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (soft-brake at 85%, positive integer enables) |
 | `CR_MAX_TURNS` | `20` | Per-axis/shared maximum tool-loop turns for deep reviews |
 | `CR_DEEP_TIMEOUT_MS` | unlimited | Deep review timeout in milliseconds |
@@ -121,7 +121,7 @@ Provider credentials, GitLab tokens, project webhook secrets and review state ar
 
 ## Review Modes
 
-- **Quick**: one model turn with the diff, rules and previous findings; only the `submit_review` tool is exposed, with no repository access.
+- **Quick**: one model turn with the diff, rules and previous findings; only the `submit_review` tool is exposed, with no repository access. Large diffs are also split into up to 4 module-coherent shards.
 - **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs are split into up to 4 module-coherent shards and reviewed concurrently, with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
 
 Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.

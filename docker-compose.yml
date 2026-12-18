@@ -15,7 +15,7 @@ services:
       PI_AGENT_DIR: /app/pi-config
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+      - /tmp:rw,nosuid,nodev,size=2g,mode=1777
     volumes:
       - ./data:/app/data
       - ./pi-config:/app/pi-config:ro

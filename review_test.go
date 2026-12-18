@@ -3,6 +3,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"strings"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -129,5 +131,56 @@ func TestSyncSkills(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "skills", "escape.txt")); err == nil {
 		t.Fatalf("path traversal file should not be written")
+	}
+}
+
+func TestParseReverseJSONWithLeadingBraces(t *testing.T) {
+	raw := "Need to review diff. Example: const { a } = foo;\nFinal:\n{\"findings\":[{\"id\":\"\",\"priority\":\"P2\",\"location\":\"a.ts:10\",\"problem\":\"空值未判断\",\"fix\":\"增加判空\"}],\"resolved\":[]}"
+	got, err := parse(raw, "standards", nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("expected parse to recover trailing JSON, got err=%v items=%v", err, got)
+	}
+}
+
+func TestCollectChangesPureRenameNotPartial(t *testing.T) {
+	j := &Job{c: Config{Options: M{}}, record: M{"mode": "快速"}}
+	var b strings.Builder
+	count, skipped, chars := 0, 0, 0
+	partial := false
+	var skippedFiles []string
+	j.collectChanges([]M{
+		{"old_path": "a.go", "new_path": "b.go", "diff": ""},
+		{"old_path": "c.go", "new_path": "c.go", "diff": "@@ -1 +1 @@\n-old\n+new\n"},
+	}, &b, 400000, &count, &skipped, &chars, &partial, &skippedFiles)
+	if partial || count != 1 || skipped != 1 {
+		t.Fatalf("pure rename should not mark partial: partial=%v count=%d skipped=%d", partial, count, skipped)
+	}
+}
+
+func TestGitDiffFromBare(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	if err := runGit(ctx, dir, "", "init"); err != nil {
+		t.Skip("git unavailable:", err)
+	}
+	_ = runGit(ctx, dir, "", "config", "user.email", "test@example.com")
+	_ = runGit(ctx, dir, "", "config", "user.name", "Test")
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nfunc f() {}\n"), 0600)
+	os.WriteFile(filepath.Join(dir, "rename.txt"), []byte("same\n"), 0600)
+	_ = runGit(ctx, dir, "", "add", ".")
+	_ = runGit(ctx, dir, "", "commit", "-m", "init")
+	baseOut, _ := runGitOutput(ctx, dir, "", "rev-parse", "HEAD")
+	baseSHA := strings.TrimSpace(string(baseOut))
+
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nfunc f() { println(1) }\n"), 0600)
+	_ = runGit(ctx, dir, "", "mv", "rename.txt", "renamed.txt")
+	_ = runGit(ctx, dir, "", "add", ".")
+	_ = runGit(ctx, dir, "", "commit", "-m", "change")
+	headOut, _ := runGitOutput(ctx, dir, "", "rev-parse", "HEAD")
+	headSHA := strings.TrimSpace(string(headOut))
+
+	diff, count, skipped, partial, _, err := gitDiffFromBare(ctx, dir, baseSHA, headSHA, nil, 400000)
+	if err != nil || partial || count != 1 || skipped != 1 || !strings.Contains(diff, "println(1)") {
+		t.Fatalf("unexpected gitDiffFromBare result: err=%v partial=%v count=%d skipped=%d diff=%q", err, partial, count, skipped, diff)
 	}
 }

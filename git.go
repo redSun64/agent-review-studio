@@ -40,7 +40,7 @@ func gitlabToken(h M) (string, error) {
 	return token, nil
 }
 
-func runGit(ctx context.Context, dir, token string, args ...string) error {
+func runGitOutput(ctx context.Context, dir, token string, args ...string) ([]byte, error) {
 	cmdArgs := []string{}
 	if token != "" {
 		cmdArgs = append(cmdArgs, "-c", "http.extraHeader=PRIVATE-TOKEN: "+token)
@@ -51,7 +51,8 @@ func runGit(ctx context.Context, dir, token string, args ...string) error {
 		cmd.Dir = dir
 	}
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -62,11 +63,16 @@ func runGit(ctx context.Context, dir, token string, args ...string) error {
 			msg = msg[:300]
 		}
 		if msg != "" {
-			return fmt.Errorf("git %s failed: %s", args[0], msg)
+			return nil, fmt.Errorf("git %s failed: %s", args[0], msg)
 		}
-		return fmt.Errorf("git %s failed: %w", args[0], err)
+		return nil, fmt.Errorf("git %s failed: %w", args[0], err)
 	}
-	return nil
+	return stdout.Bytes(), nil
+}
+
+func runGit(ctx context.Context, dir, token string, args ...string) error {
+	_, err := runGitOutput(ctx, dir, token, args...)
+	return err
 }
 
 func repoURLForProject(ctx context.Context, h M, projectID int) (string, error) {
@@ -85,31 +91,34 @@ func repoURLForProject(ctx context.Context, h M, projectID int) (string, error) 
 	return repoURL, nil
 }
 
-func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string, string, func(), error) {
-	noop := func() {}
+// ensureBareRepo initializes or updates the persistent bare repository cache
+// and ensures all requested SHAs are present locally.
+func (j *Job) ensureBareRepo(ctx context.Context, mr M, shas ...string) (string, error) {
 	if _, e := exec.LookPath("git"); e != nil {
-		return "", "", noop, errors.New("git 未安装")
+		return "", errors.New("git 未安装")
 	}
 	token, e := gitlabToken(j.h)
 	if e != nil {
-		return "", "", noop, e
+		return "", e
 	}
 	projectID := num(mr["source_project_id"])
 	if projectID < 1 {
 		projectID = num(j.p["id"])
 	}
-	headSHA := str(mr["sha"])
-	baseSHA := str(obj(mr["diff_refs"])["base_sha"])
-	if !shaPattern.MatchString(headSHA) {
-		return "", "", noop, bad
+	validSHAs := []string{}
+	seen := map[string]bool{}
+	for _, s := range shas {
+		if shaPattern.MatchString(s) && !seen[s] {
+			seen[s] = true
+			validSHAs = append(validSHAs, s)
+		}
 	}
-	repoURL, e := repoURLForProject(ctx, j.h, projectID)
-	if e != nil {
-		return "", "", noop, e
+	if len(validSHAs) == 0 {
+		return "", bad
 	}
 	reposRoot := filepath.Join(env("DATA_DIR", "data"), "repos")
 	if e := os.MkdirAll(reposRoot, 0700); e != nil {
-		return "", "", noop, e
+		return "", e
 	}
 	bareDir := filepath.Join(reposRoot, fmt.Sprintf("%d_%d.git", num(j.p["instance"]), projectID))
 
@@ -118,32 +127,155 @@ func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string
 	defer lock.Unlock()
 
 	if _, err := os.Stat(filepath.Join(bareDir, "HEAD")); os.IsNotExist(err) {
+		repoURL, err := repoURLForProject(ctx, j.h, projectID)
+		if err != nil {
+			return "", err
+		}
 		if err := os.MkdirAll(bareDir, 0700); err != nil {
-			return "", "", noop, err
+			return "", err
 		}
 		if err := runGit(ctx, "", token, "init", "--bare", bareDir); err != nil {
-			return "", "", noop, err
+			return "", err
 		}
 		if err := runGit(ctx, bareDir, "", "remote", "add", "origin", repoURL); err != nil {
-			return "", "", noop, err
+			return "", err
 		}
 	}
 
-	// Fetch only the required commits to keep clones lightweight and fast.
-	fetchTargets := []string{headSHA}
-	if shaPattern.MatchString(baseSHA) && baseSHA != headSHA {
-		fetchTargets = append(fetchTargets, baseSHA)
+	// Only fetch SHAs not already present locally.
+	missing := []string{}
+	for _, s := range validSHAs {
+		if runGit(ctx, bareDir, "", "cat-file", "-e", s+"^{commit}") != nil {
+			missing = append(missing, s)
+		}
 	}
-	fetchArgs := append([]string{"fetch", "--no-tags", "--filter=blob:none", "origin"}, fetchTargets...)
-	if err := runGit(ctx, bareDir, token, fetchArgs...); err != nil {
-		// Fallback for GitLab servers that do not support partial clone filters.
-		fallbackArgs := append([]string{"fetch", "--no-tags", "origin"}, fetchTargets...)
-		if err2 := runGit(ctx, bareDir, token, fallbackArgs...); err2 != nil {
-			return "", "", noop, err2
+	if len(missing) > 0 {
+		fetchArgs := append([]string{"fetch", "--no-tags", "--filter=blob:none", "origin"}, missing...)
+		if err := runGit(ctx, bareDir, token, fetchArgs...); err != nil {
+			fallbackArgs := append([]string{"fetch", "--no-tags", "origin"}, missing...)
+			if err2 := runGit(ctx, bareDir, token, fallbackArgs...); err2 != nil {
+				return "", err2
+			}
+		}
+	}
+	return bareDir, nil
+}
+
+// gitDiffFromBare builds a complete, non-collapsed unified diff directly from a local git repo.
+// Pure renames, mode-only changes, and empty files are skipped without marking partial.
+func gitDiffFromBare(ctx context.Context, bareDir, fromSHA, toSHA string, ignoredFn func(string) bool, maxChars int) (diffText string, fileCount, skippedCount int, partial bool, skippedFiles []string, err error) {
+	rawNames, err := runGitOutput(ctx, bareDir, "", "diff", "--name-status", "-z", fromSHA, toSHA)
+	if err != nil {
+		return "", 0, 0, false, nil, err
+	}
+	tokens := bytes.Split(rawNames, []byte{0})
+	type entry struct {
+		oldPath, newPath string
+	}
+	entries := []entry{}
+	for i := 0; i < len(tokens); {
+		status := string(tokens[i])
+		if status == "" {
+			i++
+			continue
+		}
+		if (strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C")) && i+2 < len(tokens) {
+			entries = append(entries, entry{oldPath: string(tokens[i+1]), newPath: string(tokens[i+2])})
+			i += 3
+		} else if i+1 < len(tokens) {
+			p := string(tokens[i+1])
+			entries = append(entries, entry{oldPath: p, newPath: p})
+			i += 2
+		} else {
+			break
 		}
 	}
 
-	if err := runGit(ctx, bareDir, "", "worktree", "add", "--detach", "--force", workDir, headSHA); err != nil {
+	const maxSingleFileBytes = 512 * 1024
+	var text strings.Builder
+	chars := 0
+
+	for _, ent := range entries {
+		target := ent.newPath
+		if target == "" {
+			target = ent.oldPath
+		}
+		if ignoredFn != nil && ignoredFn(target) {
+			skippedCount++
+			continue
+		}
+		out, derr := runGitOutput(ctx, bareDir, "", "diff", "--no-ext-diff", "--no-color", "-U3", fromSHA, toSHA, "--", ent.oldPath, ent.newPath)
+		if derr != nil {
+			partial = true
+			skippedCount++
+			skippedFiles = append(skippedFiles, target+" (读取失败)")
+			continue
+		}
+		s := strings.TrimSpace(string(out))
+		// Skip binary patches, pure renames, or mode-only changes cleanly without marking partial.
+		if s == "" || !strings.Contains(s, "@@") {
+			skippedCount++
+			continue
+		}
+		if len(out) > maxSingleFileBytes {
+			partial = true
+			skippedCount++
+			skippedFiles = append(skippedFiles, target+" (单文件差异超 512KB)")
+			continue
+		}
+		chunk := s + "\n"
+		n := len([]rune(chunk))
+		if maxChars > 0 && chars+n > maxChars {
+			partial = true
+			skippedCount++
+			skippedFiles = append(skippedFiles, target+" (超出总字符上限)")
+			continue
+		}
+		fileCount++
+		text.WriteString(chunk)
+		chars += n
+	}
+	return text.String(), fileCount, skippedCount, partial, skippedFiles, nil
+}
+
+func (j *Job) gitDiffRange(ctx context.Context, mr M, fromSHA, toSHA string, incremental bool) (string, error) {
+	bareDir, err := j.ensureBareRepo(ctx, mr, fromSHA, toSHA)
+	if err != nil {
+		return "", err
+	}
+	diffText, count, skipped, partial, skippedFiles, err := gitDiffFromBare(ctx, bareDir, fromSHA, toSHA, j.ignored, j.diffLimit())
+	if err != nil {
+		return "", err
+	}
+	if count == 0 {
+		return "", errors.New("没有可审查的差异，请检查忽略规则和大小限制")
+	}
+	j.record["partial"] = partial
+	j.record["fileCount"] = count
+	j.record["skippedCount"] = skipped
+	j.record["incremental"] = incremental
+	if len(skippedFiles) > 0 {
+		j.record["skippedFiles"] = skippedFiles
+	} else {
+		delete(j.record, "skippedFiles")
+	}
+	return diffText, nil
+}
+
+func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string, string, func(), error) {
+	noop := func() {}
+	headSHA := str(mr["sha"])
+	baseSHA := str(obj(mr["diff_refs"])["base_sha"])
+	bareDir, e := j.ensureBareRepo(ctx, mr, headSHA, baseSHA)
+	if e != nil {
+		return "", "", noop, e
+	}
+
+	lock := getRepoLock(bareDir)
+	lock.Lock()
+	err := runGit(ctx, bareDir, "", "worktree", "add", "--detach", "--force", workDir, headSHA)
+	lock.Unlock()
+	if err != nil {
 		return "", "", noop, err
 	}
 	cleanup := func() {

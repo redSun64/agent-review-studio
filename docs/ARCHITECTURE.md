@@ -55,7 +55,9 @@ Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, whil
 
 ## Diff Collection and Incremental Re-review
 
-`Job.diff` fetches GitLab `/merge_requests/:iid/diffs` with pagination (`per_page=30`, max 67 pages), applying ignore/private-file rules and `maxDiffChars`. Missing/too-large/over-limit diffs mark the review `partial`; the result is `复核不完整，待确认`.
+`Job.diff` prefers a local unified diff generated from the persistent bare Git cache (`git diff --no-ext-diff --no-color -U3 <base> <head>`), with a 400,000-character collection ceiling; it falls back to GitLab `/merge_requests/:iid/diffs` pagination (`per_page=30`, max 67 pages) when local diff is unavailable. Pure renames, mode-only changes and empty files are skipped without marking partial. Genuine truncation (too-large/collapsed/over-limit/read failure) marks `partial=true` and records `skippedFiles`, which is shown in the MR comment; conclusion is `复核不完整，待确认`.
+
+Both Quick and Deep modes automatically shard large diffs exceeding `CR_SHARD_MIN_LINES` / `CR_SHARD_MIN_CHARS` into up to `CR_MAX_SHARDS` module-coherent shards; quick shards run without repository tools, deep shards keep the read-only worktree tools.
 
 `Job.incrementalDiff` is used for non-manual reviews when a previous successful state exists for the same MR and policy:
 

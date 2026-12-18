@@ -80,7 +80,7 @@ func (j *Job) ignored(f string) bool {
 	}
 	return false
 }
-func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, count, skipped, chars *int, partial *bool) {
+func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, count, skipped, chars *int, partial *bool, skippedFiles *[]string) {
 	for _, d := range changes {
 		f := str(d["new_path"])
 		if f == "" {
@@ -90,11 +90,28 @@ func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, coun
 			*skipped = *skipped + 1
 			continue
 		}
-		chunk := fmt.Sprintf("--- a/%s\n+++ b/%s\n%s\n", d["old_path"], f, d["diff"])
+		diffBody := str(d["diff"])
+		collapsed := d["collapsed"] == true
+		tooLarge := d["too_large"] == true
+		// Pure renames, mode-only changes, or empty files have empty diff without being truncated.
+		if diffBody == "" && !collapsed && !tooLarge {
+			*skipped = *skipped + 1
+			continue
+		}
+		chunk := fmt.Sprintf("--- a/%s\n+++ b/%s\n%s\n", d["old_path"], f, diffBody)
 		n := len([]rune(chunk))
-		if str(d["diff"]) == "" || d["collapsed"] == true || d["too_large"] == true || *chars+n > limit {
+		if collapsed || tooLarge || (limit > 0 && *chars+n > limit) {
 			*partial = true
 			*skipped = *skipped + 1
+			if skippedFiles != nil {
+				reason := "超出总字符上限"
+				if tooLarge {
+					reason = "GitLab 标记过大"
+				} else if collapsed {
+					reason = "GitLab 折叠差异"
+				}
+				*skippedFiles = append(*skippedFiles, f+" ("+reason+")")
+			}
 			continue
 		}
 		*count = *count + 1
@@ -105,17 +122,22 @@ func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, coun
 
 func (j *Job) diffLimit() int {
 	limit := num(j.c.Options["maxDiffChars"])
-	if j.record["mode"] == "深度" {
-		if limit < 120000 {
-			limit = 120000
-		}
-	} else if limit <= 0 {
-		limit = 35000
+	// Both Quick and Deep modes auto-shard large diffs, so keep a generous collection ceiling
+	// instead of dropping files prematurely at 35,000 chars.
+	if limit <= 35000 {
+		limit = 400000
 	}
-	return intEnv("MAX_DIFF_CHARS", limit)
+	return optIntEnv("MAX_DIFF_CHARS", limit)
 }
 
 func (j *Job) diff(ctx context.Context, mr M) (string, error) {
+	baseSHA := str(obj(mr["diff_refs"])["base_sha"])
+	headSHA := str(mr["sha"])
+	if shaPattern.MatchString(baseSHA) && shaPattern.MatchString(headSHA) {
+		if localDiff, err := j.gitDiffRange(ctx, mr, baseSHA, headSHA, false); err == nil {
+			return localDiff, nil
+		}
+	}
 	const (
 		diffPageSize = 30
 		maxDiffPages = 67
@@ -123,6 +145,7 @@ func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 	var text strings.Builder
 	count, skipped, chars := 0, 0, 0
 	partial := false
+	skippedFiles := []string{}
 	limit := j.diffLimit()
 	for page := 1; page <= maxDiffPages; page++ {
 		var changes []M
@@ -132,13 +155,13 @@ func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 					Changes []M `json:"changes"`
 				}
 				if fe := gl(ctx, j.h, j.base+"/changes", "GET", nil, &fallback); fe == nil {
-					j.collectChanges(fallback.Changes, &text, limit, &count, &skipped, &chars, &partial)
+					j.collectChanges(fallback.Changes, &text, limit, &count, &skipped, &chars, &partial, &skippedFiles)
 					break
 				}
 			}
 			return "", e
 		}
-		j.collectChanges(changes, &text, limit, &count, &skipped, &chars, &partial)
+		j.collectChanges(changes, &text, limit, &count, &skipped, &chars, &partial, &skippedFiles)
 		if len(changes) < diffPageSize {
 			break
 		}
@@ -149,13 +172,18 @@ func (j *Job) diff(ctx context.Context, mr M) (string, error) {
 	if count == 0 {
 		return "", errors.New("没有可审查的差异，请检查忽略规则和大小限制")
 	}
-	if n := str(mr["changes_count"]); n != "" && n != fmt.Sprint(count+skipped) {
+	if n := str(mr["changes_count"]); n != "" && !strings.HasSuffix(n, "+") && n != fmt.Sprint(count+skipped) {
 		partial = true
 	}
 	j.record["partial"] = partial
 	j.record["fileCount"] = count
 	j.record["skippedCount"] = skipped
 	j.record["incremental"] = false
+	if len(skippedFiles) > 0 {
+		j.record["skippedFiles"] = skippedFiles
+	} else {
+		delete(j.record, "skippedFiles")
+	}
 	return text.String(), nil
 }
 
@@ -165,6 +193,9 @@ func (j *Job) incrementalDiff(ctx context.Context, mr, last M) (string, bool, er
 	curBase := str(obj(mr["diff_refs"])["base_sha"])
 	if prev == "" || prev == cur || !shaPattern.MatchString(prev) || !shaPattern.MatchString(cur) || last["status"] != "success" || last["partial"] == true || prevBase == "" || curBase == "" || prevBase != curBase {
 		return "", false, nil
+	}
+	if localDiff, err := j.gitDiffRange(ctx, mr, prev, cur, true); err == nil {
+		return localDiff, true, nil
 	}
 	id := num(mr["source_project_id"])
 	if id < 1 {
@@ -181,7 +212,8 @@ func (j *Job) incrementalDiff(ctx context.Context, mr, last M) (string, bool, er
 	var text strings.Builder
 	count, skipped, chars := 0, 0, 0
 	partial := false
-	j.collectChanges(cmp.Diffs, &text, j.diffLimit(), &count, &skipped, &chars, &partial)
+	skippedFiles := []string{}
+	j.collectChanges(cmp.Diffs, &text, j.diffLimit(), &count, &skipped, &chars, &partial, &skippedFiles)
 	if count == 0 {
 		return "", false, nil
 	}
@@ -189,6 +221,11 @@ func (j *Job) incrementalDiff(ctx context.Context, mr, last M) (string, bool, er
 	j.record["fileCount"] = count
 	j.record["skippedCount"] = skipped
 	j.record["incremental"] = true
+	if len(skippedFiles) > 0 {
+		j.record["skippedFiles"] = skippedFiles
+	} else {
+		delete(j.record, "skippedFiles")
+	}
 	return text.String(), true, nil
 }
 
@@ -282,6 +319,15 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 		meta += " · 增量复审"
 	}
 	fmt.Fprintf(&report, "%s\n## pi agent CR · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	if r["partial"] == true {
+		if sf, ok := r["skippedFiles"].([]string); ok && len(sf) > 0 {
+			shown := sf
+			if len(shown) > 10 {
+				shown = shown[:10]
+			}
+			report.WriteString("\n> 未完整审查文件：" + safe(strings.Join(shown, "、")) + "\n")
+		}
+	}
 	for _, axis := range []string{"standards", "spec"} {
 		if axis == "spec" && r["specSkipped"] == true {
 			report.WriteString("\n### 需求一致性\n未找到需求依据，跳过本轮需求核对。\n")
