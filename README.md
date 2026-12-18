@@ -13,7 +13,7 @@ Pi Review Studio receives GitLab merge-request events, runs AI code reviews, fol
 ## Features
 
 - **GitLab-native workflow** — Webhook and CI triggers, project-level webhook secret, idempotent in-place MR comments, MR list with open/merged tabs.
-- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (isolated git worktree with read-only native tools, native Pi skill loading, and Manifest-First on-demand diff reading for large diffs).
+- **Unified Agent Engine with Quick & Deep profiles** — Both modes run on the same bare Git cache, isolated worktree, native read-only tools, native Skill loading, and Manifest-First large-diff mode; Quick accelerates via single-axis (`standards`), zero extra commits/issues API calls, `thinking=off`, and `6` max turns.
 - **Issue lifecycle tracking** — carries previous findings forward by ID, confirms fixes through follow-up reviews, and reports `未发现问题` / `N 项待处理` / `问题已收敛` / `复核不完整，待确认`.
 - **Incremental re-review** — on a new push to the same MR and policy, compares the previously reviewed SHA with the new SHA and reviews only the incremental diff, falling back to a full diff when history is missing, partial, or the target base changed.
 - **Read-only agent boundary** — deep reviews check out an isolated git worktree and expose only native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`; no shell or write tools. Review results are submitted via a validated `submit_review` tool (Tool-as-Output) instead of parsing assistant prose.
@@ -120,7 +120,7 @@ Provider credentials, GitLab tokens, project webhook secrets and review state ar
 
 ## Review Modes
 
-- **Quick**: one model turn with the diff, rules and previous findings; only the `submit_review` tool is exposed, with no repository access.
+- **Quick**: fast Agent profile sharing the isolated worktree, native read-only tools, native Skills, and Manifest-First large-diff mode; skips extra `/commits` and `/issues` API calls, runs single-axis (`standards`), and defaults to `thinking=off` and `CR_QUICK_MAX_TURNS=6`.
 - **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs switch to Manifest-First (`.pi-review-diff/*.patch` read on demand), with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
 
 Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.

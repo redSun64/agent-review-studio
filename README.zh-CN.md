@@ -103,7 +103,7 @@ go run .
 | --- | --- | --- |
 | `MAX_DIFF_CHARS` | 不限制 | Diff 收集总字符上限（默认 `0` 不截断，避免大 MR 误报复核不完整） |
 | `CR_TOKEN_BUDGET` | 不限制 | 深度审查每路 Token 预算（消耗到 85% 软刹车，正整数启用） |
-| `CR_MAX_TURNS` | `20` | 深度审查每路/共享最大工具轮次 |
+| `CR_MAX_TURNS` / `CR_QUICK_MAX_TURNS` | `20` / `6` | 深度 / 快速审查最大工具探索轮次 |
 | `CR_DEEP_TIMEOUT_MS` | 不限制 | 深度审查超时（毫秒） |
 | `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | 不限制 | 快速审查超时 / 单任务总超时 |
 | `CR_THINKING` | `low` | 深度审查思考级别（`off` 关闭） |
@@ -122,7 +122,7 @@ Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存�
 
 ## 审查模式
 
-- **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，仅暴露 `submit_review` 结构化提交工具，不提供仓库访问；默认关闭思考。
+- **快速模式**：与深度模式共享同一套 Agent 底座（复用本地裸 Git 缓存检出隔离 worktree + 原生只读工具 + 原生 Skill + 大 Diff 清单优先），通过「轻量探索档位」加速：跳过 `/commits` 与 `/issues` 等额外 GitLab API 调用，仅跑单轴 `standards`，默认关闭思考（`CR_QUICK_THINKING=off`）并限制为 `6` 轮探索（`CR_QUICK_MAX_TURNS=6`）。
 - **深度模式**：维护项目级裸 Git 缓存，按 MR head SHA 检出独立 detached worktree，通过 `guard.mjs` 暴露原生 `read` / `grep` / `find` / `ls` 只读工具。选中的 Skill 包同步到任务目录并由 Pi 原生加载；大 Diff 自动切换为清单优先模式（逐文件补丁写入 `.pi-review-diff/` 按需 `read`/`grep`），触达轮次/预算时自动进行无工具收尾；基线回退可用归档解压。选择内置 Matt Pocock `code-review` 包且存在需求依据时，并行执行 Standards 与 Spec 两路审查。
 
 历史问题按 ID 传入模型；确认修复的进入「已解决」；模型返回未知或重复 ID 时会规范化处理，不会因为编号问题让整轮审查失败。

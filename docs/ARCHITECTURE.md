@@ -38,11 +38,10 @@ Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, whil
 
 ## Review Modes
 
-### Quick
+### Quick (Fast Agent Profile)
 
-- Pi CLI: `--no-tools --no-session --no-extensions --no-skills --no-context-files --no-prompt-templates --thinking <CR_QUICK_THINKING|off>`
-- Prompt contains injected Skill text, MR diff, rules and prior findings.
-- No worktree or tool access.
+- Shares the same isolated `git worktree` (reusing the bare cache already fetched for diffing), native `--skill` loading, `read,grep,find,ls,submit_review` tools, and Manifest-First large-diff mode as Deep.
+- Optimized for low latency: skips GitLab `/commits` and `/issues` API calls, runs single-axis (`standards` only), defaults to `CR_QUICK_THINKING=off` and `CR_QUICK_MAX_TURNS=6`.
 
 ### Deep
 

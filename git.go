@@ -315,7 +315,7 @@ func splitDiffByFile(diff string) []diffFileChunk {
 }
 
 // writeDiffManifest writes per-file patches under <workDir>/.pi-review-diff/ and returns a compact
-// Manifest-First index sorted by churn descending so Deep mode can inspect files on demand via read/grep.
+// Manifest-First index sorted by churn descending so the agent can inspect files on demand via read/grep.
 func writeDiffManifest(workDir, diff string) (string, int, error) {
 	chunks := splitDiffByFile(diff)
 	if len(chunks) == 0 {
@@ -374,7 +374,7 @@ func (j *Job) gitDiffRange(ctx context.Context, mr M, fromSHA, toSHA string, inc
 	return diffText, nil
 }
 
-func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string, string, func(), error) {
+func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string, withSpec bool) (string, string, func(), error) {
 	noop := func() {}
 	headSHA := str(mr["sha"])
 	baseSHA := str(obj(mr["diff_refs"])["base_sha"])
@@ -399,7 +399,7 @@ func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string
 		_ = os.RemoveAll(workDir)
 	}
 
-	info, spec, err := j.collectContextFromWorktree(ctx, mr, workDir)
+	info, spec, err := j.collectContextFromWorktree(ctx, mr, workDir, withSpec)
 	if err != nil {
 		cleanup()
 		return "", "", noop, err
@@ -407,7 +407,21 @@ func (j *Job) prepareWorktree(ctx context.Context, mr M, workDir string) (string
 	return info, spec, cleanup, nil
 }
 
-func (j *Job) collectContextFromWorktree(ctx context.Context, mr M, workDir string) (string, string, error) {
+func (j *Job) collectContextFromWorktree(ctx context.Context, mr M, workDir string, withSpec bool) (string, string, error) {
+	standards := []string{}
+	candidates := []string{"CODING_STANDARDS.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "STYLEGUIDE.md"}
+	for _, f := range candidates {
+		if st, err := os.Stat(filepath.Join(workDir, f)); err == nil && !st.IsDir() {
+			standards = append(standards, f)
+		}
+	}
+	slices.Sort(standards)
+
+	// Quick profile skips extra GitLab commits/issues API calls for minimal latency.
+	if !withSpec {
+		return fmt.Sprintf("基准 %s..%s\n规范文件 %s", str(obj(mr["diff_refs"])["base_sha"]), mr["sha"], clip(strings.Join(standards, ", "), 1800)), "", nil
+	}
+
 	var commits []M
 	if e := gl(ctx, j.h, j.base+"/commits?per_page=100", "GET", nil, &commits); e != nil {
 		return "", "", e
@@ -435,20 +449,12 @@ func (j *Job) collectContextFromWorktree(ctx context.Context, mr M, workDir stri
 		}
 	}
 
-	standards := []string{}
-	candidates := []string{"CODING_STANDARDS.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "STYLEGUIDE.md"}
-	for _, f := range candidates {
-		if st, err := os.Stat(filepath.Join(workDir, f)); err == nil && !st.IsDir() {
-			standards = append(standards, f)
-		}
-	}
-	slices.Sort(standards)
 	return fmt.Sprintf("基准 %s..%s\n提交 %s\n规范文件 %s", str(obj(mr["diff_refs"])["base_sha"]), mr["sha"], clip(messages.String(), 4000), clip(strings.Join(standards, ", "), 1800)), clip(spec, 12000), nil
 }
 
 // extractArchiveToDir writes a GitLab archive.zip snapshot to workDir as a fallback
 // when git is unavailable or clone/fetch fails.
-func (j *Job) extractArchiveToDir(ctx context.Context, mr M, workDir string) (string, string, error) {
+func (j *Job) extractArchiveToDir(ctx context.Context, mr M, workDir string, withSpec bool) (string, string, error) {
 	id := num(mr["source_project_id"])
 	if id < 1 {
 		id = num(j.p["id"])
@@ -490,5 +496,5 @@ func (j *Job) extractArchiveToDir(ctx context.Context, mr M, workDir string) (st
 	if written == 0 {
 		return "", "", errors.New("快照中无可读文件")
 	}
-	return j.collectContextFromWorktree(ctx, mr, workDir)
+	return j.collectContextFromWorktree(ctx, mr, workDir, withSpec)
 }

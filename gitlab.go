@@ -454,25 +454,29 @@ func (j *Job) review(ctx context.Context) error {
 		return e
 	}
 	defer os.RemoveAll(dir)
-	workdir, info, spec := "", "", ""
-	if r["mode"] == "深度" {
-		r["stage"] = "准备 Git 工作区"
-		if e = j.save(); e != nil {
-			return e
-		}
-		workdir = filepath.Join(dir, "repo")
-		var cleanup func()
-		info, spec, cleanup, e = j.prepareWorktree(ctx, mr, workdir)
+
+	deep := r["mode"] == "深度"
+	r["stage"] = "准备 Git 工作区"
+	if e = j.save(); e != nil {
+		return e
+	}
+	workdir := filepath.Join(dir, "repo")
+	info, spec, cleanup, e := j.prepareWorktree(ctx, mr, workdir, deep)
+	if e != nil {
+		j.live.add("", "stage", "Git 工作区不可用，回退归档解压："+e.Error())
+		info, spec, e = j.extractArchiveToDir(ctx, mr, workdir, deep)
 		if e != nil {
-			j.live.add("", "stage", "Git 工作区不可用，回退归档解压："+e.Error())
-			info, spec, e = j.extractArchiveToDir(ctx, mr, workdir)
-			if e != nil {
+			if deep {
 				return e
 			}
-		} else {
-			defer cleanup()
+			// Quick profile fallback: if both git worktree and archive fail, continue with inline diff only.
+			j.live.add("", "stage", "归档解压失败，快速模式回退为纯 Diff 模式："+e.Error())
+			workdir = ""
 		}
+	} else {
+		defer cleanup()
 	}
+
 	r["stage"] = str(r["mode"]) + "审查中"
 	if e = j.save(); e != nil {
 		return e
@@ -481,7 +485,7 @@ func (j *Job) review(ctx context.Context) error {
 	if j.rule["follow"] == true {
 		old = arr(last["findings"])
 	}
-	findings, axes, e := j.infer(ctx, dir, workdir, info, spec, diff, old)
+	findings, axes, e := j.infer(ctx, dir, workdir, deep, info, spec, diff, old)
 	if e != nil {
 		return e
 	}
