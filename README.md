@@ -13,14 +13,14 @@ Pi Review Studio receives GitLab merge-request events, runs AI code reviews, fol
 ## Features
 
 - **GitLab-native workflow** — Webhook and CI triggers, project-level webhook secret, idempotent in-place MR comments, MR list with open/merged tabs.
-- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (repository snapshot with read-only `repo_search` / `repo_read` tools).
+- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (isolated git worktree with read-only native tools, native Pi skill loading, and automatic module-aware sharding for large diffs).
 - **Issue lifecycle tracking** — carries previous findings forward by ID, confirms fixes through follow-up reviews, and reports `未发现问题` / `N 项待处理` / `问题已收敛` / `复核不完整，待确认`.
 - **Incremental re-review** — on a new push to the same MR and policy, compares the previously reviewed SHA with the new SHA and reviews only the incremental diff, falling back to a full diff when history is missing, partial, or the target base changed.
-- **Read-only agent boundary** — deep reviews only expose search/read tools over an in-memory snapshot; no shell, no filesystem writes.
+- **Read-only agent boundary** — deep reviews check out an isolated git worktree and expose only native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`; no shell or write tools.
 - **Live progress viewer** — streams model thinking, assistant output, tool calls and tool results; Markdown output is rendered with [Streamdown](https://github.com/vercel/streamdown). Supports minimising, expanding, and stopping a task.
 - **Management dashboard** — review volume, discovered/open/resolved issues, severity distribution, high-risk findings, project ranking, and recently merged MRs.
 - **SQLite persistence** — single-file storage for configuration, tasks, follow-up state and admin sessions.
-- **Task control** — global FIFO queue, duplicate-task reuse, and a Stop button for running or queued jobs.
+- **Task control** — concurrent MR pool (default 3 distinct MRs, same MR serialized), duplicate-task reuse, and a Stop button for running or queued jobs.
 
 ## Architecture
 
@@ -38,7 +38,7 @@ GitLab Webhook / CI / Studio UI
               ▼
     Pi Coding Agent CLI (subprocess)
     ├─ Quick: single pass, no tools
-    └─ Deep: readonly.mjs extension (repo_search / repo_read)
+    └─ Deep: guard.mjs + git worktree (read / grep / find / ls)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed design.
@@ -100,12 +100,15 @@ Optional limits and tuning (unset/`0` means unlimited by default, to let long re
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MAX_DIFF_CHARS` | SQLite option / `35000` | Override maximum diff characters sent to the model |
-| `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (positive integer enables) |
-| `CR_MAX_TURNS` | unlimited | Per-axis maximum tool-loop turns (positive integer enables) |
+| `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (soft-brake at 85%, positive integer enables) |
+| `CR_MAX_TURNS` | `20` | Per-axis/shared maximum tool-loop turns for deep reviews |
 | `CR_DEEP_TIMEOUT_MS` | unlimited | Deep review timeout in milliseconds |
 | `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | unlimited | Quick review timeout / whole job timeout |
-| `CR_THINKING` | `medium` | Thinking level for deep reviews (`off` disables) |
+| `CR_THINKING` | `low` | Thinking level for deep reviews (`off` disables) |
 | `CR_QUICK_THINKING` | `off` | Thinking level for quick reviews |
+| `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is still serialized) |
+| `CR_SHARD_MIN_LINES` / `CR_SHARD_MIN_CHARS` | `2000` / `25000` | Thresholds for splitting large deep-review diffs into shards |
+| `CR_MAX_SHARDS` / `CR_SHARD_CONCURRENCY` | `4` / `4` | Maximum shards and shard concurrency |
 | `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (instance prefix when `instance > 0`) |
 
 Provider credentials, GitLab tokens, project webhook secrets and review state are stored in `data/review.sqlite` and edited from the UI.
@@ -119,7 +122,7 @@ Provider credentials, GitLab tokens, project webhook secrets and review state ar
 ## Review Modes
 
 - **Quick**: one model turn with the diff, rules and previous findings; tools disabled.
-- **Deep**: downloads a repository snapshot at the MR head SHA, exposes only `repo_search` and `repo_read` through `readonly.mjs`, and lets the model verify code across files. With the built-in Matt Pocock `code-review` pack and a spec source, deep review runs Standards and Spec axes in parallel.
+- **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs are split into up to 4 module-coherent shards and reviewed concurrently, with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
 
 Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.
 

@@ -10,4 +10,5 @@
 !*.go
 !go.mod
 !go.sum
+!guard.mjs
 !readonly.mjs

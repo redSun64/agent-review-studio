@@ -4,7 +4,7 @@
 
 Pi Review Studio is a single Go service with an embedded React UI and a subprocess-based agent runtime.
 
-- **Backend**: Go (`main.go`, `gitlab.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`, `readonly.mjs`).
+- **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `shard.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
 - **Frontend**: React 19 + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.jsx`).
 - **Agent**: Pi Coding Agent CLI, invoked once per review (or twice in parallel for two-axis deep reviews).
 - **Storage**: SQLite (`data/review.sqlite`) in WAL mode.
@@ -15,7 +15,7 @@ Pi Review Studio is a single Go service with an embedded React UI and a subproce
 GitLab Webhook/CI ──► auth + project match ──► submit job
 Studio UI ──────────► POST /api/studio/run ──► submit job
                                                 │
-                                         global FIFO queue
+                         concurrent MR pool (per-MR serialized)
                                                 │
                                             Job.run()
                                                 │
@@ -25,7 +25,7 @@ Studio UI ──────────► POST /api/studio/run ──► submi
                           │                                     && not manual
                           ├─ incremental compare (if eligible)
                           │     └─ fallback to full MR diffs
-                          ├─ deep: download repo archive snapshot
+                          ├─ deep: bare git cache + isolated worktree (archive fallback)
                           ├─ build prompt (skills + rules + old issues + diff)
                           ├─ spawn Pi CLI (--mode json) ──► Progress SSE
                           ├─ parse findings/resolved
@@ -34,7 +34,7 @@ Studio UI ──────────► POST /api/studio/run ──► submi
                           └─ persist task + review state
 ```
 
-Only one review job runs globally at a time; queued jobs are kept in memory. Task records are persisted to SQLite, and tasks interrupted by a restart are marked failed on startup.
+Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, while tasks targeting the same MR (`j.lock`) are serialized. Task records are persisted to SQLite, and tasks interrupted by a restart are marked failed on startup.
 
 ## Review Modes
 
@@ -42,14 +42,16 @@ Only one review job runs globally at a time; queued jobs are kept in memory. Tas
 
 - Pi CLI: `--no-tools --no-session --no-extensions --no-skills --no-context-files --no-prompt-templates --thinking <CR_QUICK_THINKING|off>`
 - Prompt contains injected Skill text, MR diff, rules and prior findings.
-- No repository snapshot or tool access.
+- No worktree or tool access.
 
 ### Deep
 
-- Downloads `repository/archive.zip` for the MR head SHA (limits: 64 MB download, 80 MB extracted, 512 KB per file).
-- Writes a filtered snapshot JSON and exposes `readonly.mjs`, which registers only `repo_search` and `repo_read` over indexed strings; no paths from the model reach the filesystem APIs.
-- `--no-builtin-tools --extension readonly.mjs --tools repo_search,repo_read`, thinking default `medium`.
-- When the built-in Matt Pocock `code-review` pack is selected and a spec exists, runs two Pi processes in parallel: `standards` and `spec`.
+- Maintains a persistent bare Git cache under `DATA_DIR/repos/<instance>_<projectId>.git`, incrementally fetches `head_sha`/`base_sha`, and checks out an isolated detached `git worktree` per job (with `archive.zip` extraction fallback if `git` is unavailable).
+- Uses native Pi read-only tools directly inside the worktree: `--tools read,grep,find,ls --extension guard.mjs` (no `bash`/`write`/`edit`).
+- Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery.
+- `guard.mjs` enforces `CR_MAX_TURNS` (default `20` per shard) and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing 3 grace turns to emit final JSON; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
+- Large diffs exceeding `CR_SHARD_MIN_LINES` (`2000`) or `CR_SHARD_MIN_CHARS` (`25000`) are automatically split into up to `CR_MAX_SHARDS` (`4`) module-coherent shards and executed concurrently, then deduplicated and merged with conservative old-finding carryover.
+- Default thinking level is `low` (`CR_THINKING`); when Matt Pocock `code-review` is selected and a spec exists, `standards` and `spec` axes run in parallel.
 
 ## Diff Collection and Incremental Re-review
 

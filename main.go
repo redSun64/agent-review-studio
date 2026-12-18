@@ -26,7 +26,16 @@ var ready atomic.Bool
 var version atomic.Uint64
 var workerCtx, cancel = context.WithCancel(context.Background())
 var jobs = map[string]*Job{}
-var running bool
+var activeMRLocks = map[string]bool{}
+var runningCount int
+
+func maxConcurrentJobs() int {
+	v := intEnv("CR_MAX_CONCURRENT_JOBS", 3)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
 var queue []*Job
 var mu sync.Mutex
 var wg sync.WaitGroup
@@ -157,19 +166,32 @@ func stopJob(id string) error {
 	return nil
 }
 
-// One global FIFO for all projects and trigger types. Caller holds mu.
+// Concurrent MR pool with per-MR mutual exclusion. Caller holds mu.
 func pump() {
-	if !running && len(queue) > 0 {
-		j := queue[0]
-		queue[0] = nil
-		queue = queue[1:]
-		running = true
+	limit := maxConcurrentJobs()
+	for runningCount < limit {
+		idx := -1
+		for i, j := range queue {
+			if !activeMRLocks[j.lock] {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		j := queue[idx]
+		copy(queue[idx:], queue[idx+1:])
+		queue[len(queue)-1] = nil
+		queue = queue[:len(queue)-1]
+		activeMRLocks[j.lock] = true
+		runningCount++
 		go j.run()
 	}
 	for i, j := range queue {
 		if j.position != i+1 {
 			j.position = i + 1
-			j.live.add("", "stage", fmt.Sprintf("全局排队第 %d 位", i+1))
+			j.live.add("", "stage", fmt.Sprintf("排队第 %d 位", i+1))
 		}
 	}
 }
@@ -188,7 +210,8 @@ func (j *Job) run() {
 		}
 		mu.Lock()
 		delete(jobs, j.key)
-		running = false
+		delete(activeMRLocks, j.lock)
+		runningCount--
 		close(j.done)
 		pump()
 		mu.Unlock()

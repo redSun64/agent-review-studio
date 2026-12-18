@@ -105,7 +105,11 @@ func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, coun
 
 func (j *Job) diffLimit() int {
 	limit := num(j.c.Options["maxDiffChars"])
-	if limit <= 0 {
+	if j.record["mode"] == "深度" {
+		if limit < 120000 {
+			limit = 120000
+		}
+	} else if limit <= 0 {
 		limit = 35000
 	}
 	return intEnv("MAX_DIFF_CHARS", limit)
@@ -408,16 +412,23 @@ func (j *Job) review(ctx context.Context) error {
 		return e
 	}
 	defer os.RemoveAll(dir)
-	snap, info, spec := "", "", ""
+	workdir, info, spec := "", "", ""
 	if r["mode"] == "深度" {
-		r["stage"] = "获取仓库快照"
+		r["stage"] = "准备 Git 工作区"
 		if e = j.save(); e != nil {
 			return e
 		}
-		snap = filepath.Join(dir, "snapshot.json")
-		info, spec, e = j.prepare(ctx, mr, snap)
+		workdir = filepath.Join(dir, "repo")
+		var cleanup func()
+		info, spec, cleanup, e = j.prepareWorktree(ctx, mr, workdir)
 		if e != nil {
-			return e
+			j.live.add("", "stage", "Git 工作区不可用，回退归档解压："+e.Error())
+			info, spec, e = j.extractArchiveToDir(ctx, mr, workdir)
+			if e != nil {
+				return e
+			}
+		} else {
+			defer cleanup()
 		}
 	}
 	r["stage"] = str(r["mode"]) + "审查中"
@@ -428,7 +439,7 @@ func (j *Job) review(ctx context.Context) error {
 	if j.rule["follow"] == true {
 		old = arr(last["findings"])
 	}
-	findings, axes, e := j.infer(ctx, dir, snap, info, spec, diff, old)
+	findings, axes, e := j.infer(ctx, dir, workdir, info, spec, diff, old)
 	if e != nil {
 		return e
 	}

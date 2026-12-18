@@ -15,14 +15,14 @@
 - **GitLab 原生流程**：支持 Webhook / CI / 手动触发，项目级 Webhook Secret Token，同一 MR 原地更新汇总评论，提供未合并 / 已合并 MR 列表。
 - **快速 / 深度双模式**：
   - 快速审查：单轮推理，禁用工具，适合日常小改动。
-  - 深度审查：按提交 SHA 获取仓库快照，通过只读扩展提供 `repo_search` / `repo_read`，支持跨文件调用链核实。
+  - 深度审查：基于持久化裸 Git 缓存检出独立 worktree，使用原生只读工具核实调用链；支持 Pi 原生 Skill 加载，大 Diff 自动按模块拆片并发审查。
 - **问题生命周期跟踪**：沿用历史问题 ID，复审确认修复后收敛；结论区分「未发现问题」「N 项待处理」「问题已收敛」「复核不完整，待确认」。
 - **增量复审**：同一 MR、同一策略的新提交会对比上次已审查 SHA 与新 SHA，仅审查增量 Diff；无历史记录、上次不完整、目标分支基线变化或比较失败时自动回退全量审查。
-- **只读 Agent 边界**：深度审查只暴露内存快照上的搜索/读取工具，不提供 Shell 或文件写入能力。
+- **只读 Agent 边界**：深度审查使用独立 git worktree，仅通过 `guard.mjs` 暴露 Pi 原生只读工具 `read` / `grep` / `find` / `ls`，不提供 Shell 或文件写入能力。
 - **实时进度预览**：流式展示模型思考、正文、工具调用参数与结果；正文使用 [Vercel Streamdown](https://github.com/vercel/streamdown) 渲染流式 Markdown，支持收起、放大与停止任务。
 - **管理仪表盘**：审查趋势、发现问题 / 待处理 / 已解决统计、严重级别分布、高危问题、项目审查排行、最近合并的 MR。
 - **SQLite 单文件持久化**：配置、任务、复审基线与管理员会话统一存储在 `data/review.sqlite`。
-- **任务控制**：全局 FIFO 队列、重复任务复用、运行中和排队中的任务均可手动停止。
+- **任务控制**：并发 MR 池（默认 3 个不同 MR，同一 MR 串行）、重复任务复用、运行中和排队中的任务均可手动停止。
 
 ## 架构
 
@@ -40,7 +40,7 @@ GitLab Webhook / CI / Studio UI
               ▼
     Pi Coding Agent CLI（子进程）
     ├─ 快速模式：单轮、无工具
-    └─ 深度模式：readonly.mjs 扩展（repo_search / repo_read）
+    └─ 深度模式：guard.mjs + git worktree（read / grep / find / ls）
 ```
 
 更详细的设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -102,12 +102,15 @@ go run .
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `MAX_DIFF_CHARS` | SQLite 选项 / `35000` | 覆盖发送给模型的最大 Diff 字符数 |
-| `CR_TOKEN_BUDGET` | 不限制 | 深度审查每路 Token 预算 |
-| `CR_MAX_TURNS` | 不限制 | 深度审查每路最大工具轮次 |
+| `CR_TOKEN_BUDGET` | 不限制 | 深度审查每路 Token 预算（消耗到 85% 软刹车，正整数启用） |
+| `CR_MAX_TURNS` | `20` | 深度审查每路/共享最大工具轮次 |
 | `CR_DEEP_TIMEOUT_MS` | 不限制 | 深度审查超时（毫秒） |
 | `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | 不限制 | 快速审查超时 / 单任务总超时 |
-| `CR_THINKING` | `medium` | 深度审查思考级别（`off` 关闭） |
+| `CR_THINKING` | `low` | 深度审查思考级别（`off` 关闭） |
 | `CR_QUICK_THINKING` | `off` | 快速审查思考级别 |
+| `CR_MAX_CONCURRENT_JOBS` | `3` | 并发 MR 任务数（同一 MR 仍串行） |
+| `CR_SHARD_MIN_LINES` / `CR_SHARD_MIN_CHARS` | `2000` / `25000` | 深度审查大 Diff 自动分片阈值 |
+| `CR_MAX_SHARDS` / `CR_SHARD_CONCURRENCY` | `4` / `4` | 最大分片数与分片并发数 |
 | `CI_REVIEW_TOKEN_<projectId>` | — | CI 触发令牌（`instance > 0` 时带实例前缀） |
 
 Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存在 `data/review.sqlite` 中，通过界面维护。
@@ -121,7 +124,7 @@ Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存�
 ## 审查模式
 
 - **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，禁用工具；默认关闭思考。
-- **深度模式**：按 MR head SHA 下载仓库快照，仅通过 `readonly.mjs` 暴露 `repo_search` 与 `repo_read`，允许跨文件核实。选择内置的 Matt Pocock `code-review` 包且存在需求依据时，并行执行 Standards 与 Spec 两路审查。
+- **深度模式**：维护项目级裸 Git 缓存，按 MR head SHA 检出独立 detached worktree，通过 `guard.mjs` 暴露原生 `read` / `grep` / `find` / `ls` 只读工具。选中的 Skill 包同步到任务目录并由 Pi 原生加载；大 Diff 会拆成最多 4 个模块内聚分片并发审查，触达轮次/预算时自动进行无工具收尾；基线回退可用归档解压。选择内置 Matt Pocock `code-review` 包且存在需求依据时，并行执行 Standards 与 Spec 两路审查。
 
 历史问题按 ID 传入模型；确认修复的进入「已解决」；模型返回未知或重复 ID 时会规范化处理，不会因为编号问题让整轮审查失败。
 
