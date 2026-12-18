@@ -1,87 +1,99 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Minus,
   Maximize2,
   Minimize2,
   X,
-  Activity,
   Brain,
   Wrench,
   ChevronDown,
   ChevronRight,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  FileCode2,
+  Search,
+  FolderTree,
+  Sparkles,
+  ArrowUpRight,
+  Code2,
+  Clock,
+  Square,
 } from "lucide-react";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 
-function ToolOutput({ text }) {
-  const lines = text.split("\n");
-  const long = lines.length > 10 || text.length > 1000;
-  const [open, setOpen] = useState(!long);
-  const err = text.startsWith("错误：");
-  return (
-    <div
-      className={`rounded-lg border ${err ? "border-red-500/30 bg-red-500/5" : "border-zinc-800 bg-zinc-900/50"}`}
-    >
-      <button
-        type="button"
-        className={`flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] hover:bg-zinc-800/60 ${err ? "text-red-300" : "text-zinc-400"}`}
-        onClick={() => long && setOpen(!open)}
-      >
-        {long ? (
-          open ? (
-            <ChevronDown className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3.5 shrink-0" />
-          )
-        ) : (
-          <span className="shrink-0 text-zinc-500">↳</span>
-        )}
-        <span className="flex-1">
-          {err
-            ? "工具错误"
-            : open
-              ? "工具结果"
-              : `工具结果 · ${lines.length} 行 · ${text.length} 字符`}
-        </span>
-        {long && (
-          <span className="text-[10px] text-zinc-500">
-            {open ? "收起" : "展开"}
-          </span>
-        )}
-      </button>
-      {open && (
-        <pre
-          className={`max-h-64 overflow-auto whitespace-pre-wrap break-all border-t px-2.5 py-2 text-[11px] leading-5 ${err ? "border-red-500/20 text-red-200" : "border-zinc-800 text-zinc-300"}`}
-        >
-          {text}
-        </pre>
-      )}
-    </div>
-  );
+const SCROLLBAR_CLS =
+  "[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-700/50 hover:[&::-webkit-scrollbar-thumb]:bg-zinc-600/80";
+
+const PRIORITY_STYLE = {
+  P0: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+  P1: "border-orange-500/40 bg-orange-500/15 text-orange-300",
+  P2: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+  P3: "border-zinc-700 bg-zinc-800/80 text-zinc-300",
+};
+
+function parseToolCall(text) {
+  const i = text.indexOf(" ");
+  const name = i < 0 ? text.trim() : text.slice(0, i).trim();
+  const rawArgs = i < 0 ? "" : text.slice(i + 1).trim();
+  let args = null;
+  if (rawArgs) {
+    try {
+      args = JSON.parse(rawArgs);
+    } catch {
+      args = null;
+    }
+  }
+  return { name, rawArgs, args };
 }
 
-function ToolCall({ text }) {
-  const i = text.indexOf(" ");
-  const name = i < 0 ? text : text.slice(0, i);
-  const args = i < 0 ? "" : text.slice(i + 1);
-  return (
-    <div className="flex items-start gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-2.5 py-2">
-      <Wrench className="size-3.5 mt-0.5 shrink-0 text-sky-400" />
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] text-sky-300">
-          调用工具 <span className="font-semibold text-sky-200">{name}</span>
-        </div>
-        {args && (
-          <code className="mt-0.5 block whitespace-pre-wrap break-all text-[11px] leading-5 text-sky-300/80">
-            {args}
-          </code>
-        )}
-      </div>
-    </div>
-  );
+function summarizeTool(name, args, rawArgs) {
+  if (!args || typeof args !== "object") {
+    return rawArgs ? rawArgs.slice(0, 80) : "";
+  }
+  if (name === "read" || name === "repo_read") {
+    const p = args.path || args.file_path || "";
+    const start = args.offset || args.line;
+    const limit = args.limit;
+    if (start && limit) return `${p} (L${start}–${start + limit - 1})`;
+    if (start) return `${p} (L${start}+)`;
+    return p;
+  }
+  if (name === "grep" || name === "repo_search") {
+    const q = args.pattern || args.query || "";
+    const p = args.path ? ` in ${args.path}` : "";
+    return `"${q}"${p}`;
+  }
+  if (name === "find" || name === "ls") {
+    const p = args.path || ".";
+    const pat = args.pattern ? ` · ${args.pattern}` : "";
+    return `${p}${pat}`;
+  }
+  return rawArgs.slice(0, 90);
+}
+
+function toolMeta(name) {
+  switch (name) {
+    case "read":
+    case "repo_read":
+      return { icon: FileCode2, label: "读取文件", accent: "text-sky-400" };
+    case "grep":
+    case "repo_search":
+      return { icon: Search, label: "搜索代码", accent: "text-violet-400" };
+    case "find":
+    case "ls":
+      return { icon: FolderTree, label: "浏览目录", accent: "text-cyan-400" };
+    default:
+      return { icon: Wrench, label: name, accent: "text-zinc-400" };
+  }
+}
+
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 function StreamText({ text, className }) {
@@ -100,7 +112,7 @@ function StreamText({ text, className }) {
         return;
       }
       const remaining = target - cur;
-      const step = Math.max(1, Math.min(24, Math.ceil(remaining * 0.1)));
+      const step = Math.max(1, Math.min(28, Math.ceil(remaining * 0.14)));
       const next = Math.min(target, cur + step);
       shownRef.current = next;
       setShown(next);
@@ -118,73 +130,415 @@ function StreamText({ text, className }) {
     },
     [],
   );
+  return <pre className={className}>{targetRef.current.slice(0, shown)}</pre>;
+}
+
+function SubmitReviewCard({ args, rawArgs, result, running }) {
+  const [showRaw, setShowRaw] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const err = result?.text?.startsWith("错误：");
+  const findings = Array.isArray(args?.findings) ? args.findings : [];
+  const resolved = Array.isArray(args?.resolved) ? args.resolved : [];
+
+  const counts = useMemo(() => {
+    const map = { P0: 0, P1: 0, P2: 0, P3: 0 };
+    for (const f of findings) {
+      if (map[f?.priority] !== undefined) map[f.priority]++;
+    }
+    return map;
+  }, [findings]);
+
   return (
-    <pre className={className}>{targetRef.current.slice(0, shown)}</pre>
+    <div
+      className={`overflow-hidden rounded-xl border transition-colors ${
+        err
+          ? "border-rose-500/35 bg-rose-950/20"
+          : "border-emerald-500/25 bg-emerald-950/15"
+      }`}
+    >
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          {running ? (
+            <Loader2 className="size-3.5 shrink-0 animate-spin text-emerald-400" />
+          ) : err ? (
+            <AlertCircle className="size-3.5 shrink-0 text-rose-400" />
+          ) : (
+            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+          )}
+          <span
+            className={`text-[12px] font-medium ${err ? "text-rose-200" : "text-emerald-200"}`}
+          >
+            {err ? "审查结果校验未通过" : "已提交结构化审查结果"}
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {["P0", "P1", "P2", "P3"].map(
+              (p) =>
+                counts[p] > 0 && (
+                  <span
+                    key={p}
+                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] leading-none ${PRIORITY_STYLE[p]}`}
+                  >
+                    {p} ×{counts[p]}
+                  </span>
+                ),
+            )}
+            {findings.length === 0 && !err && (
+              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] leading-none text-emerald-300">
+                无新增问题
+              </span>
+            )}
+            {resolved.length > 0 && (
+              <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] leading-none text-sky-300">
+                已解决 {resolved.length}
+              </span>
+            )}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowRaw((v) => !v)}
+          className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] transition-colors ${
+            showRaw
+              ? "bg-zinc-800 text-zinc-200"
+              : "text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-300"
+          }`}
+          title="查看原始 JSON"
+        >
+          <Code2 className="size-3" />
+          JSON
+        </button>
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800/70 hover:text-zinc-300"
+        >
+          {expanded ? (
+            <ChevronDown className="size-3.5" />
+          ) : (
+            <ChevronRight className="size-3.5" />
+          )}
+        </button>
+      </div>
+
+      {err && (
+        <div className="border-t border-rose-500/20 px-3 py-2 text-[11px] leading-5 text-rose-200/90">
+          {result.text}
+        </div>
+      )}
+
+      {expanded && showRaw && (
+        <pre
+          className={`max-h-60 overflow-auto whitespace-pre-wrap break-all border-t border-zinc-800/80 bg-zinc-950/70 px-3 py-2.5 font-mono text-[11px] leading-5 text-zinc-300 ${SCROLLBAR_CLS}`}
+        >
+          {args ? JSON.stringify(args, null, 2) : rawArgs}
+        </pre>
+      )}
+
+      {expanded && !showRaw && findings.length > 0 && (
+        <div className="divide-y divide-zinc-800/70 border-t border-zinc-800/70 bg-zinc-950/40">
+          {findings.map((f, idx) => (
+            <div key={idx} className="space-y-1.5 px-3 py-2.5">
+              <div className="flex items-start gap-2">
+                <span
+                  className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none ${
+                    PRIORITY_STYLE[f.priority] || PRIORITY_STYLE.P3
+                  }`}
+                >
+                  {f.priority || "P3"}
+                </span>
+                <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-zinc-300">
+                  {f.location}
+                </span>
+              </div>
+              <p className="font-sans text-[12px] leading-5 text-zinc-200">
+                {f.problem}
+              </p>
+              {f.fix && (
+                <p className="rounded-md bg-zinc-900/70 px-2.5 py-1.5 font-sans text-[11px] leading-5 text-zinc-400">
+                  <span className="mr-1 font-medium text-zinc-300">建议：</span>
+                  {f.fix}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-function PaneLine({ x, live }) {
-  if (x.kind === "stage")
-    return (
-      <div className="flex items-center gap-2 py-1 text-[10px] text-zinc-500">
-        <span className="h-px flex-1 bg-zinc-800" />
-        <span className="shrink-0">{x.text}</span>
-        <span className="h-px flex-1 bg-zinc-800" />
-      </div>
-    );
-  if (x.kind === "thinking")
-    return (
-      <div className="border-l-2 border-amber-400/40 pl-3">
-        <div className="flex items-center gap-1 text-[10px] text-amber-300/70">
-          <Brain className="size-3" />
-          思考
-        </div>
-        <StreamText
-          text={x.text}
-          className="mt-1 whitespace-pre-wrap break-words font-sans text-[12px] leading-6 text-zinc-400"
-        />
-      </div>
-    );
-  if (x.kind === "tool") return <ToolCall text={x.text} />;
-  if (x.kind === "result") return <ToolOutput text={x.text} />;
-  if (x.kind === "text")
-    return (
-      <Streamdown
-        mode="streaming"
-        animated
-        isAnimating={live}
-        parseIncompleteMarkdown
-        className="break-words font-sans text-[13px] leading-6 text-zinc-100 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_ol]:my-2 [&_pre]:my-2 [&_table]:my-2"
-      >
-        {x.text}
-      </Streamdown>
-    );
-  return (
-    <div className="break-words text-[11px] text-zinc-400">{x.text}</div>
+function ToolStepRow({ tool, result, running }) {
+  const { name, rawArgs, args } = useMemo(
+    () => parseToolCall(tool.text),
+    [tool.text],
   );
+  const [open, setOpen] = useState(false);
+
+  if (name === "submit_review") {
+    return (
+      <SubmitReviewCard
+        args={args}
+        rawArgs={rawArgs}
+        result={result}
+        running={running}
+      />
+    );
+  }
+
+  const meta = toolMeta(name);
+  const Icon = meta.icon;
+  const summary = summarizeTool(name, args, rawArgs);
+  const err = result?.text?.startsWith("错误：");
+  const lineCount = result ? result.text.split("\n").length : 0;
+
+  return (
+    <div
+      className={`overflow-hidden rounded-lg border transition-colors ${
+        err
+          ? "border-rose-500/30 bg-rose-950/15"
+          : "border-zinc-800/80 bg-zinc-900/40 hover:border-zinc-700/80"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+      >
+        <Icon className={`size-3.5 shrink-0 ${err ? "text-rose-400" : meta.accent}`} />
+        <span className="shrink-0 text-[11px] font-medium text-zinc-300">
+          {meta.label}
+        </span>
+        {summary && (
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-500">
+            {summary}
+          </span>
+        )}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[10px]">
+          {running && !result ? (
+            <Loader2 className="size-3 animate-spin text-zinc-400" />
+          ) : err ? (
+            <span className="text-rose-400">失败</span>
+          ) : result ? (
+            <span className="text-zinc-500">{lineCount} 行</span>
+          ) : null}
+          {open ? (
+            <ChevronDown className="size-3 text-zinc-500" />
+          ) : (
+            <ChevronRight className="size-3 text-zinc-500" />
+          )}
+        </span>
+      </button>
+
+      {open && (
+        <div className="space-y-2 border-t border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2">
+          {rawArgs && (
+            <div>
+              <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">
+                参数
+              </div>
+              <pre
+                className={`max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-zinc-900/80 px-2 py-1.5 font-mono text-[11px] leading-5 text-zinc-300 ${SCROLLBAR_CLS}`}
+              >
+                {args ? JSON.stringify(args, null, 2) : rawArgs}
+              </pre>
+            </div>
+          )}
+          {result && (
+            <div>
+              <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">
+                {err ? "错误" : "输出"}
+              </div>
+              <pre
+                className={`max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md px-2 py-1.5 font-mono text-[11px] leading-5 ${
+                  err
+                    ? "bg-rose-950/30 text-rose-200"
+                    : "bg-zinc-900/80 text-zinc-300"
+                } ${SCROLLBAR_CLS}`}
+              >
+                {result.text}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ThinkingBlock({ text, active }) {
+  const [open, setOpen] = useState(active);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current && !active) {
+      setOpen(false);
+    }
+    wasActive.current = active;
+  }, [active]);
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-zinc-800/70 bg-zinc-900/30">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-zinc-800/40"
+      >
+        <Brain
+          className={`size-3.5 shrink-0 ${
+            active ? "animate-pulse text-amber-400" : "text-zinc-500"
+          }`}
+        />
+        <span className="text-[11px] font-medium text-zinc-400">
+          {active ? "正在思考…" : "思考过程"}
+        </span>
+        <span className="ml-auto flex items-center gap-1.5 text-[10px] text-zinc-500">
+          <span>{text.length} 字</span>
+          {open ? (
+            <ChevronDown className="size-3" />
+          ) : (
+            <ChevronRight className="size-3" />
+          )}
+        </span>
+      </button>
+      {open && (
+        <div
+          className={`max-h-48 overflow-auto border-t border-zinc-800/70 px-3 py-2 ${SCROLLBAR_CLS}`}
+        >
+          <StreamText
+            text={text}
+            className="whitespace-pre-wrap break-words font-sans text-[12px] leading-5 text-zinc-400"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function groupTimeline(lines) {
+  const items = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cur = lines[i];
+    if (cur.kind === "tool") {
+      const next = lines[i + 1];
+      if (next && next.kind === "result") {
+        items.push({ kind: "tool_group", tool: cur, result: next });
+        i++;
+      } else {
+        items.push({ kind: "tool_group", tool: cur, result: null });
+      }
+      continue;
+    }
+    items.push(cur);
+  }
+  return items;
 }
 
 function Pane({ axis, lines, live }) {
   const isSpec = axis === "spec" || axis.startsWith("spec#");
   const shardSuffix = axis.includes("#") ? ` · 分片 ${axis.split("#")[1]}` : "";
   const title = (isSpec ? "需求一致性" : "代码规范") + shardSuffix;
-  const sub = (isSpec ? "Spec" : "Standards") + (axis.includes("#") ? ` #${axis.split("#")[1]}` : "");
+  const sub =
+    (isSpec ? "Spec" : "Standards") +
+    (axis.includes("#") ? ` #${axis.split("#")[1]}` : "");
+
+  const items = useMemo(() => groupTimeline(lines), [lines]);
+  const toolCount = useMemo(
+    () => items.filter((it) => it.kind === "tool_group").length,
+    [items],
+  );
+
   return (
-    <section className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/30">
-      <header className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
+    <section className="min-w-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/25">
+      <header className="flex items-center gap-2 border-b border-zinc-800/70 bg-zinc-900/60 px-3 py-2">
         <span
-          className={`size-1.5 rounded-full ${isSpec ? "bg-sky-400" : "bg-emerald-400"}`}
+          className={`size-2 rounded-full ${
+            isSpec ? "bg-sky-400" : "bg-emerald-400"
+          } ${live ? "animate-pulse" : ""}`}
         />
-        <span className="text-[11px] font-semibold tracking-wide text-zinc-200">
+        <span className="text-[12px] font-medium tracking-tight text-zinc-200">
           {title}
         </span>
-        <span className="text-[10px] text-zinc-500">{sub}</span>
+        <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+          {sub}
+        </span>
+        {toolCount > 0 && (
+          <span className="ml-auto text-[10px] text-zinc-500">
+            {toolCount} 次调用
+          </span>
+        )}
       </header>
-      <div className="space-y-3 p-3">
-        {!lines.length ? (
-          <div className="text-[11px] text-zinc-600">等待模型输出…</div>
+      <div className="space-y-2 p-2.5">
+        {!items.length ? (
+          <div className="flex items-center gap-2 py-2 text-[11px] text-zinc-500">
+            <Loader2 className="size-3 animate-spin" />
+            <span>等待模型响应…</span>
+          </div>
         ) : (
-          lines.map((x, i) => <PaneLine key={i} x={x} live={live} />)
+          items.map((x, i) => {
+            const isLast = i === items.length - 1;
+            if (x.kind === "stage") {
+              return (
+                <div
+                  key={i}
+                  className="flex items-center gap-2 px-1 py-0.5 text-[11px] text-zinc-500"
+                >
+                  <span className="size-1 rounded-full bg-zinc-600" />
+                  <span>{x.text}</span>
+                </div>
+              );
+            }
+            if (x.kind === "thinking") {
+              return (
+                <ThinkingBlock key={i} text={x.text} active={live && isLast} />
+              );
+            }
+            if (x.kind === "tool_group") {
+              return (
+                <ToolStepRow
+                  key={i}
+                  tool={x.tool}
+                  result={x.result}
+                  running={live && isLast && !x.result}
+                />
+              );
+            }
+            if (x.kind === "result") {
+              return (
+                <pre
+                  key={i}
+                  className={`max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-zinc-800 bg-zinc-900/50 px-2.5 py-2 font-mono text-[11px] text-zinc-300 ${SCROLLBAR_CLS}`}
+                >
+                  {x.text}
+                </pre>
+              );
+            }
+            if (x.kind === "text") {
+              return (
+                <div
+                  key={i}
+                  className="rounded-lg border border-zinc-800/60 bg-zinc-950/50 px-3 py-2"
+                >
+                  <Streamdown
+                    mode="streaming"
+                    animated
+                    isAnimating={live && isLast}
+                    parseIncompleteMarkdown
+                    className="break-words font-sans text-[12.5px] leading-6 text-zinc-200 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1.5 [&_ol]:my-1.5 [&_pre]:my-2"
+                  >
+                    {x.text}
+                  </Streamdown>
+                </div>
+              );
+            }
+            return (
+              <div key={i} className="break-words text-[11px] text-zinc-400">
+                {x.text}
+              </div>
+            );
+          })
         )}
       </div>
     </section>
@@ -192,18 +546,28 @@ function Pane({ axis, lines, live }) {
 }
 
 export function Progress({ task, close, inspect, stop }) {
-  const [mini, collapse] = useState(false),
-    [wide, setWide] = useState(false),
-    [lines, setLines] = useState([]),
-    [done, finish] = useState(null),
-    [retry, reconnect] = useState(0),
-    [error, fail] = useState("");
-  const box = useRef(null),
-    following = useRef(true);
+  const [mini, collapse] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [lines, setLines] = useState([]);
+  const [done, finish] = useState(null);
+  const [retry, reconnect] = useState(0);
+  const [error, fail] = useState("");
+  const [elapsed, setElapsed] = useState(0);
+  const box = useRef(null);
+  const following = useRef(true);
+
+  useEffect(() => {
+    setElapsed(0);
+    if (done) return;
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [task.id, done]);
+
   useEffect(() => {
     const ctl = new AbortController();
     fail("");
     setLines([]);
+    finish(null);
     async function consume() {
       const res = await fetch(
         "/api/studio/progress?id=" + encodeURIComponent(task.id),
@@ -237,10 +601,7 @@ export function Progress({ task, close, inspect, stop }) {
                     break;
                   }
                 }
-                if (
-                  lastIndex >= 0 &&
-                  out[lastIndex].kind === x.kind
-                ) {
+                if (lastIndex >= 0 && out[lastIndex].kind === x.kind) {
                   out[lastIndex] = {
                     ...out[lastIndex],
                     at: x.at,
@@ -261,74 +622,138 @@ export function Progress({ task, close, inspect, stop }) {
     });
     return () => ctl.abort();
   }, [retry, task.id]);
+
   useEffect(() => {
-    if (box.current && following.current)
+    if (box.current && following.current) {
       box.current.scrollTop = box.current.scrollHeight;
+    }
   }, [lines, mini, wide, done]);
+
   const globalLines = lines.filter((x) => !x.axis);
+  const latestStage = globalLines[globalLines.length - 1]?.text || "";
   const axes = [...new Set(lines.map((x) => x.axis).filter(Boolean))];
-  axes.sort((a, b) => (a === "standards" ? -1 : b === "standards" ? 1 : 0));
+  axes.sort((a, b) => (a.startsWith("standards") ? -1 : b.startsWith("standards") ? 1 : a.localeCompare(b)));
+
+  const statusTone = done
+    ? done.status === "success"
+      ? "bg-emerald-400"
+      : done.status === "cancelled"
+        ? "bg-amber-400"
+        : "bg-rose-400"
+    : error
+      ? "bg-rose-400"
+      : "bg-emerald-400 animate-pulse";
+
+  const statusLabel = done
+    ? done.status === "success"
+      ? "已完成"
+      : done.status === "cancelled"
+        ? "已停止"
+        : "失败"
+    : error
+      ? "已断开"
+      : "运行中";
+
   return (
-    <Card
-      className={`fixed z-40 bottom-4 right-4 gap-2 border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl ${
-        wide
-          ? "w-[min(1150px,calc(100vw-32px))]"
-          : "w-[min(820px,calc(100vw-32px))]"
-      }`}
+    <div
+      role="region"
       aria-label="审查进度"
+      className={`fixed bottom-4 right-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-zinc-800/90 bg-zinc-950/95 text-zinc-100 shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.06] backdrop-blur-xl transition-all duration-200 ${
+        mini
+          ? "w-[min(420px,calc(100vw-32px))]"
+          : wide
+            ? "w-[min(1160px,calc(100vw-32px))]"
+            : "w-[min(780px,calc(100vw-32px))]"
+      }`}
     >
-      <CardHeader className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
-        <Activity className="size-4 text-emerald-400 shrink-0" />
-        <CardTitle className="truncate flex-1 text-zinc-100">
-          {task.name} !{task.mr}
-        </CardTitle>
-        <Badge
-          variant="outline"
-          className="border-zinc-700 bg-transparent text-zinc-300"
-        >
-          {done
-            ? "已结束"
-            : error
-              ? "连接中断"
-              : task.test
-                ? "已合并 MR"
-                : "审查进度"}
-        </Badge>
-        {!mini && (
+      {/* Header */}
+      <div className="flex items-center gap-2.5 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2.5">
+        <span className={`size-2 shrink-0 rounded-full ${statusTone}`} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+              {task.name} !{task.mr}
+            </span>
+            <span className="shrink-0 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+              {statusLabel}
+            </span>
+          </div>
+          {!mini && (
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <span>{task.rule}</span>
+              <span className="text-zinc-600">·</span>
+              <span className="font-mono text-[10.5px] text-zinc-400">
+                {task.model}
+              </span>
+              {!done && (
+                <>
+                  <span className="text-zinc-600">·</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-zinc-500">
+                    <Clock className="size-3" />
+                    {formatDuration(elapsed)}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          {!mini && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              aria-label={wide ? "还原窗口" : "放大窗口"}
+              onClick={() => setWide(!wide)}
+            >
+              {wide ? (
+                <Minimize2 className="size-3.5" />
+              ) : (
+                <Maximize2 className="size-3.5" />
+              )}
+            </Button>
+          )}
           <Button
             size="icon"
             variant="ghost"
-            className="text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            aria-label={wide ? "还原窗口" : "放大窗口"}
-            onClick={() => setWide(!wide)}
+            className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            aria-label={mini ? "展开进度" : "收起进度"}
+            onClick={() => collapse(!mini)}
           >
-            {wide ? <Minimize2 /> : <Maximize2 />}
+            {mini ? (
+              <Maximize2 className="size-3.5" />
+            ) : (
+              <Minus className="size-3.5" />
+            )}
           </Button>
-        )}
-        <Button
-          size="icon"
-          variant="ghost"
-          className="text-zinc-300 hover:bg-zinc-800 hover:text-white"
-          aria-label={mini ? "展开进度" : "收起进度"}
-          onClick={() => collapse(!mini)}
-        >
-          {mini ? <Maximize2 /> : <Minus />}
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="text-zinc-300 hover:bg-zinc-800 hover:text-white"
-          aria-label="关闭进度"
-          onClick={close}
-        >
-          <X />
-        </Button>
-      </CardHeader>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-7 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            aria-label="关闭进度"
+            onClick={close}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Body */}
       {!mini && (
-        <CardContent className="space-y-3">
-          <p className="text-xs text-zinc-400">
-            {task.rule} · {task.model}
-          </p>
+        <>
+          {latestStage && (
+            <div className="flex items-center gap-2 border-b border-zinc-800/60 bg-zinc-900/20 px-4 py-1.5 text-[11px] text-zinc-400">
+              <Sparkles className="size-3 shrink-0 text-emerald-400/80" />
+              <span className="truncate">{latestStage}</span>
+              {globalLines.length > 1 && (
+                <span className="ml-auto shrink-0 text-[10px] text-zinc-600">
+                  阶段 {globalLines.length}
+                </span>
+              )}
+            </div>
+          )}
+
           <div
             ref={box}
             onScroll={(e) => {
@@ -337,27 +762,17 @@ export function Progress({ task, close, inspect, stop }) {
                 x.scrollHeight - x.scrollTop - x.clientHeight < 36;
             }}
             className={`${
-              wide ? "h-[min(76vh,800px)]" : "h-[min(480px,58vh)]"
-            } dark overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3 font-mono text-zinc-100`}
+              wide ? "h-[min(74vh,780px)]" : "h-[min(460px,56vh)]"
+            } overflow-auto px-3.5 py-3 ${SCROLLBAR_CLS}`}
           >
             {!lines.length && !done && (
-              <div className="text-xs text-zinc-500">正在连接…</div>
-            )}
-            {globalLines.length > 0 && (
-              <div className="mb-3 space-y-1.5">
-                {globalLines.map((x, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center gap-2 text-[10px] text-cyan-300/70"
-                  >
-                    <span className="h-px flex-1 bg-zinc-800" />
-                    <span>{x.text}</span>
-                    <span className="h-px flex-1 bg-zinc-800" />
-                  </div>
-                ))}
+              <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-500">
+                <Loader2 className="size-4 animate-spin text-zinc-400" />
+                <span>正在连接实时审查流…</span>
               </div>
             )}
-            {axes.length > 0 && (
+
+            {axes.length > 0 ? (
               <div
                 className={`grid items-start gap-3 ${axes.length > 1 ? "md:grid-cols-2" : ""}`}
               >
@@ -370,47 +785,78 @@ export function Progress({ task, close, inspect, stop }) {
                   />
                 ))}
               </div>
+            ) : (
+              globalLines.length > 0 && (
+                <div className="space-y-1.5 py-1">
+                  {globalLines.map((x, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center gap-2 text-[11.5px] text-zinc-400"
+                    >
+                      <span className="size-1.5 rounded-full bg-emerald-400/70" />
+                      <span>{x.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )
             )}
           </div>
-          {error && (
-            <Button
-              variant="outline"
-              className="border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
-              onClick={() => reconnect(retry + 1)}
-            >
-              {error}，重新连接
-            </Button>
-          )}
-          {done ? (
-            <div className="flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
-              <span className="text-sm break-all text-zinc-200">
-                {done.status === "success"
-                  ? "Review 完成 · " + (done.conclusion || "未发现问题")
-                  : done.error || done.conclusion || done.stage || "审查结束"}
-              </span>
-              <Button onClick={() => inspect(done)} size="sm">
-                查看结果
+
+          {/* Footer */}
+          <div className="flex items-center justify-between gap-3 border-t border-zinc-800/80 bg-zinc-900/35 px-4 py-2.5">
+            {error ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 border-zinc-700 bg-transparent text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                onClick={() => reconnect(retry + 1)}
+              >
+                {error}，重新连接
               </Button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-[11px] text-zinc-500">
-                实时展示模型思考、正文与工具调用；中间内容可能未经验证，最终以中文审查结果为准。
-              </p>
-              {stop && (
+            ) : done ? (
+              <>
+                <div className="flex min-w-0 items-center gap-2">
+                  {done.status === "success" ? (
+                    <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="size-4 shrink-0 text-rose-400" />
+                  )}
+                  <span className="truncate text-[12.5px] font-medium text-zinc-200">
+                    {done.status === "success"
+                      ? done.conclusion || "未发现问题"
+                      : done.error || done.conclusion || done.stage || "审查结束"}
+                  </span>
+                </div>
                 <Button
+                  onClick={() => inspect(done)}
                   size="sm"
-                  variant="outline"
-                  className="shrink-0 border-red-500/40 bg-transparent text-red-300 hover:bg-red-500/10 hover:text-red-200"
-                  onClick={stop}
+                  className="h-7 gap-1 rounded-lg bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-white"
                 >
-                  停止任务
+                  查看完整报告
+                  <ArrowUpRight className="size-3.5" />
                 </Button>
-              )}
-            </div>
-          )}
-        </CardContent>
+              </>
+            ) : (
+              <>
+                <span className="truncate text-[11px] text-zinc-500">
+                  实时轨迹预览 · 最终结果以结构化审查报告为准
+                </span>
+                {stop && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 shrink-0 gap-1.5 rounded-lg border-rose-500/35 bg-rose-500/10 px-2.5 text-xs text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
+                    onClick={stop}
+                  >
+                    <Square className="size-2.5 fill-current" />
+                    停止任务
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </>
       )}
-    </Card>
+    </div>
   );
 }
