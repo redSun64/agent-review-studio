@@ -18,7 +18,7 @@
   - 深度审查：基于持久化裸 Git 缓存检出独立 worktree，使用原生只读工具核实调用链；支持 Pi 原生 Skill 加载，大 Diff 自动按模块拆片并发审查。
 - **问题生命周期跟踪**：沿用历史问题 ID，复审确认修复后收敛；结论区分「未发现问题」「N 项待处理」「问题已收敛」「复核不完整，待确认」。
 - **增量复审**：同一 MR、同一策略的新提交会对比上次已审查 SHA 与新 SHA，仅审查增量 Diff；无历史记录、上次不完整、目标分支基线变化或比较失败时自动回退全量审查。
-- **只读 Agent 边界**：深度审查使用独立 git worktree，仅通过 `guard.mjs` 暴露 Pi 原生只读工具 `read` / `grep` / `find` / `ls`，不提供 Shell 或文件写入能力。
+- **只读 Agent 边界**：深度审查使用独立 git worktree，仅通过 `guard.mjs` 暴露 Pi 原生只读工具 `read` / `grep` / `find` / `ls`，不提供 Shell 或文件写入能力；审查结果通过带严格 Schema 校验的 `submit_review` 工具提交（Tool-as-Output），不再解析模型聊天正文中的 JSON。
 - **实时进度预览**：流式展示模型思考、正文、工具调用参数与结果；正文使用 [Vercel Streamdown](https://github.com/vercel/streamdown) 渲染流式 Markdown，支持收起、放大与停止任务。
 - **管理仪表盘**：审查趋势、发现问题 / 待处理 / 已解决统计、严重级别分布、高危问题、项目审查排行、最近合并的 MR。
 - **SQLite 单文件持久化**：配置、任务、复审基线与管理员会话统一存储在 `data/review.sqlite`。
@@ -123,7 +123,7 @@ Provider 密钥、GitLab Token、项目 Webhook Secret 及审查状态都保存�
 
 ## 审查模式
 
-- **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，禁用工具；默认关闭思考。
+- **快速模式**：单轮模型调用，传入 Diff、规则和历史问题，仅暴露 `submit_review` 结构化提交工具，不提供仓库访问；默认关闭思考。
 - **深度模式**：维护项目级裸 Git 缓存，按 MR head SHA 检出独立 detached worktree，通过 `guard.mjs` 暴露原生 `read` / `grep` / `find` / `ls` 只读工具。选中的 Skill 包同步到任务目录并由 Pi 原生加载；大 Diff 会拆成最多 4 个模块内聚分片并发审查，触达轮次/预算时自动进行无工具收尾；基线回退可用归档解压。选择内置 Matt Pocock `code-review` 包且存在需求依据时，并行执行 Standards 与 Spec 两路审查。
 
 历史问题按 ID 传入模型；确认修复的进入「已解决」；模型返回未知或重复 ID 时会规范化处理，不会因为编号问题让整轮审查失败。

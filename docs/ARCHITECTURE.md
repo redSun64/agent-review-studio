@@ -69,7 +69,8 @@ Reviews store the last `commitSha`, `baseSha`, `findings` and conclusion per MR 
 
 - Temporary `models.json` per run is generated from the stored Provider configuration (`baseUrl`, `api`, `apiKey`, selected model metadata).
 - Pi runs with `--mode json`; `progress.go` parses `turn_start`, `message_update` (`thinking_delta`, `text_delta`), `tool_execution_start/end`, and `message_end` events. Model errors (`stopReason=error/aborted/length`) are propagated to the task error.
-- `parse()` strips Markdown fences, extracts the JSON object if surrounded by text, tolerates missing empty arrays, normalizes IDs (quotes/brackets/#/whitespace), assigns fresh IDs to unknown/duplicate new findings, ignores duplicate resolved IDs, and conservatively retains omitted old findings.
+- Output is collected through the `submit_review` tool registered by `guard.mjs` (Tool-as-Output): the model submits `{ findings, resolved }` as structured tool arguments, `guard.mjs` validates priority/required fields and writes `<taskDir>/result.json`, and Go reads that file directly instead of parsing assistant message prose. Soft-braking blocks all exploration tools except `submit_review`.
+- `parse()` consumes the `submit_review` result (and remains tolerant as a fallback), normalizes IDs (quotes/brackets/#/whitespace), assigns fresh IDs to unknown/duplicate new findings, ignores duplicate resolved IDs, and conservatively retains omitted old findings.
 - Each `findings` item has `priority` (P0–P3), `axis`, `location`, Chinese `problem`, `fix`, `id`.
 
 ## Skill Injection
