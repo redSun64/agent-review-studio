@@ -370,14 +370,7 @@ function ToolStepRow({ tool, result, running }) {
 }
 
 function ThinkingBlock({ text, active }) {
-  const [open, setOpen] = useState(active);
-  const wasActive = useRef(active);
-  useEffect(() => {
-    if (wasActive.current && !active) {
-      setOpen(false);
-    }
-    wasActive.current = active;
-  }, [active]);
+  const [open, setOpen] = useState(false);
 
   return (
     <div className="overflow-hidden rounded-lg border border-zinc-800/70 bg-zinc-900/30">

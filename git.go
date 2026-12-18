@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -162,7 +163,7 @@ func (j *Job) ensureBareRepo(ctx context.Context, mr M, shas ...string) (string,
 }
 
 // gitDiffFromBare builds a complete, non-collapsed unified diff directly from a local git repo.
-// Pure renames, mode-only changes, and empty files are skipped without marking partial.
+// Whitespace-only diffs (-w), pure renames, mode-only changes, and empty files are skipped without marking partial.
 func gitDiffFromBare(ctx context.Context, bareDir, fromSHA, toSHA string, ignoredFn func(string) bool, maxChars int) (diffText string, fileCount, skippedCount int, partial bool, skippedFiles []string, err error) {
 	rawNames, err := runGitOutput(ctx, bareDir, "", "diff", "--name-status", "-z", fromSHA, toSHA)
 	if err != nil {
@@ -204,7 +205,7 @@ func gitDiffFromBare(ctx context.Context, bareDir, fromSHA, toSHA string, ignore
 			skippedCount++
 			continue
 		}
-		out, derr := runGitOutput(ctx, bareDir, "", "diff", "--no-ext-diff", "--no-color", "-U3", fromSHA, toSHA, "--", ent.oldPath, ent.newPath)
+		out, derr := runGitOutput(ctx, bareDir, "", "diff", "--no-ext-diff", "--no-color", "-w", "-U3", fromSHA, toSHA, "--", ent.oldPath, ent.newPath)
 		if derr != nil {
 			partial = true
 			skippedCount++
@@ -212,7 +213,7 @@ func gitDiffFromBare(ctx context.Context, bareDir, fromSHA, toSHA string, ignore
 			continue
 		}
 		s := strings.TrimSpace(string(out))
-		// Skip binary patches, pure renames, or mode-only changes cleanly without marking partial.
+		// Skip binary patches, pure renames, whitespace-only, or mode-only changes cleanly without marking partial.
 		if s == "" || !strings.Contains(s, "@@") {
 			skippedCount++
 			continue
@@ -236,6 +237,117 @@ func gitDiffFromBare(ctx context.Context, bareDir, fromSHA, toSHA string, ignore
 		chars += n
 	}
 	return text.String(), fileCount, skippedCount, partial, skippedFiles, nil
+}
+
+type diffFileChunk struct {
+	file    string
+	added   int
+	deleted int
+	content string
+}
+
+// splitDiffByFile splits a combined unified diff (local git or GitLab API format) into per-file chunks.
+func splitDiffByFile(diff string) []diffFileChunk {
+	lines := strings.Split(diff, "\n")
+	var chunks []diffFileChunk
+	var cur []string
+	curFile := ""
+
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		body := strings.TrimSpace(strings.Join(cur, "\n"))
+		if body == "" {
+			cur = nil
+			curFile = ""
+			return
+		}
+		added, deleted := 0, 0
+		for _, ln := range cur {
+			if strings.HasPrefix(ln, "+") && !strings.HasPrefix(ln, "+++") {
+				added++
+			} else if strings.HasPrefix(ln, "-") && !strings.HasPrefix(ln, "---") {
+				deleted++
+			}
+		}
+		name := curFile
+		if name == "" {
+			name = fmt.Sprintf("file_%d", len(chunks)+1)
+		}
+		chunks = append(chunks, diffFileChunk{
+			file:    name,
+			added:   added,
+			deleted: deleted,
+			content: body + "\n",
+		})
+		cur = nil
+		curFile = ""
+	}
+
+	for i, line := range lines {
+		if strings.HasPrefix(line, "diff --git ") {
+			flush()
+			cur = append(cur, line)
+			if idx := strings.LastIndex(line, " b/"); idx >= 0 {
+				curFile = strings.TrimSpace(line[idx+3:])
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "--- a/") && i+1 < len(lines) && strings.HasPrefix(lines[i+1], "+++ b/") {
+			// Avoid double-splitting if already inside a `diff --git` header for the same file.
+			if len(cur) > 0 && !strings.HasPrefix(cur[0], "diff --git ") {
+				flush()
+			} else if len(cur) > 0 && strings.HasPrefix(cur[0], "diff --git ") && strings.Contains(strings.Join(cur, "\n"), "@@") {
+				flush()
+			}
+			if curFile == "" {
+				curFile = strings.TrimPrefix(lines[i+1], "+++ b/")
+			}
+		}
+		if curFile == "" && strings.HasPrefix(line, "+++ b/") {
+			curFile = strings.TrimPrefix(line, "+++ b/")
+		}
+		cur = append(cur, line)
+	}
+	flush()
+	return chunks
+}
+
+// writeDiffManifest writes per-file patches under <workDir>/.pi-review-diff/ and returns a compact
+// Manifest-First index sorted by churn descending so Deep mode can inspect files on demand via read/grep.
+func writeDiffManifest(workDir, diff string) (string, int, error) {
+	chunks := splitDiffByFile(diff)
+	if len(chunks) == 0 {
+		return "", 0, nil
+	}
+	diffRoot := filepath.Join(workDir, ".pi-review-diff")
+	if err := os.MkdirAll(diffRoot, 0700); err != nil {
+		return "", 0, err
+	}
+	sort.SliceStable(chunks, func(i, j int) bool {
+		return (chunks[i].added + chunks[i].deleted) > (chunks[j].added + chunks[j].deleted)
+	})
+
+	var manifest strings.Builder
+	written := 0
+	for idx, ch := range chunks {
+		rel := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(ch.file, "/")))
+		if rel == "." || rel == "" || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			rel = fmt.Sprintf("patch_%03d", idx+1)
+		}
+		patchRel := rel + ".patch"
+		dst := filepath.Join(diffRoot, patchRel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			continue
+		}
+		if err := os.WriteFile(dst, []byte(ch.content), 0600); err != nil {
+			continue
+		}
+		written++
+		fmt.Fprintf(&manifest, "- `%s` (+%d / -%d) -> `.pi-review-diff/%s`\n", ch.file, ch.added, ch.deleted, filepath.ToSlash(patchRel))
+	}
+	return manifest.String(), written, nil
 }
 
 func (j *Job) gitDiffRange(ctx context.Context, mr M, fromSHA, toSHA string, incremental bool) (string, error) {

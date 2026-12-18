@@ -13,7 +13,7 @@ Pi Review Studio receives GitLab merge-request events, runs AI code reviews, fol
 ## Features
 
 - **GitLab-native workflow** — Webhook and CI triggers, project-level webhook secret, idempotent in-place MR comments, MR list with open/merged tabs.
-- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (isolated git worktree with read-only native tools, native Pi skill loading, and automatic module-aware sharding for large diffs).
+- **Two review modes** — Quick review (single pass, tools disabled) and Deep review (isolated git worktree with read-only native tools, native Pi skill loading, and Manifest-First on-demand diff reading for large diffs).
 - **Issue lifecycle tracking** — carries previous findings forward by ID, confirms fixes through follow-up reviews, and reports `未发现问题` / `N 项待处理` / `问题已收敛` / `复核不完整，待确认`.
 - **Incremental re-review** — on a new push to the same MR and policy, compares the previously reviewed SHA with the new SHA and reviews only the incremental diff, falling back to a full diff when history is missing, partial, or the target base changed.
 - **Read-only agent boundary** — deep reviews check out an isolated git worktree and expose only native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`; no shell or write tools. Review results are submitted via a validated `submit_review` tool (Tool-as-Output) instead of parsing assistant prose.
@@ -99,7 +99,7 @@ Optional limits and tuning (unset/`0` means unlimited by default, to let long re
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MAX_DIFF_CHARS` | `400000` | Override diff collection character ceiling (values <= 35000 are raised to 400000 for sharding) |
+| `MAX_DIFF_CHARS` | unlimited | Optional hard total-character cap during diff collection (`0` = unlimited) |
 | `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (soft-brake at 85%, positive integer enables) |
 | `CR_MAX_TURNS` | `20` | Per-axis/shared maximum tool-loop turns for deep reviews |
 | `CR_DEEP_TIMEOUT_MS` | unlimited | Deep review timeout in milliseconds |
@@ -107,8 +107,7 @@ Optional limits and tuning (unset/`0` means unlimited by default, to let long re
 | `CR_THINKING` | `low` | Thinking level for deep reviews (`off` disables) |
 | `CR_QUICK_THINKING` | `off` | Thinking level for quick reviews |
 | `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is still serialized) |
-| `CR_SHARD_MIN_LINES` / `CR_SHARD_MIN_CHARS` | `2000` / `25000` | Thresholds for splitting large deep-review diffs into shards |
-| `CR_MAX_SHARDS` / `CR_SHARD_CONCURRENCY` | `4` / `4` | Maximum shards and shard concurrency |
+| `CR_INLINE_DIFF_CHARS` | `25000` | Deep-review inline diff threshold; larger diffs switch to Manifest-First (`.pi-review-diff/*.patch`) |
 | `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (instance prefix when `instance > 0`) |
 
 Provider credentials, GitLab tokens, project webhook secrets and review state are stored in `data/review.sqlite` and edited from the UI.
@@ -121,8 +120,8 @@ Provider credentials, GitLab tokens, project webhook secrets and review state ar
 
 ## Review Modes
 
-- **Quick**: one model turn with the diff, rules and previous findings; only the `submit_review` tool is exposed, with no repository access. Large diffs are also split into up to 4 module-coherent shards.
-- **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs are split into up to 4 module-coherent shards and reviewed concurrently, with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
+- **Quick**: one model turn with the diff, rules and previous findings; only the `submit_review` tool is exposed, with no repository access.
+- **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs switch to Manifest-First (`.pi-review-diff/*.patch` read on demand), with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
 
 Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.
 

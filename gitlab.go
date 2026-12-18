@@ -121,13 +121,9 @@ func (j *Job) collectChanges(changes []M, text *strings.Builder, limit int, coun
 }
 
 func (j *Job) diffLimit() int {
-	limit := num(j.c.Options["maxDiffChars"])
-	// Both Quick and Deep modes auto-shard large diffs, so keep a generous collection ceiling
-	// instead of dropping files prematurely at 35,000 chars.
-	if limit <= 35000 {
-		limit = 400000
-	}
-	return optIntEnv("MAX_DIFF_CHARS", limit)
+	// Default to unlimited (0) so large MRs are never prematurely dropped with partial=true.
+	// Set MAX_DIFF_CHARS explicitly if a hard total-character cap is desired.
+	return optIntEnv("MAX_DIFF_CHARS", 0)
 }
 
 func (j *Job) diff(ctx context.Context, mr M) (string, error) {

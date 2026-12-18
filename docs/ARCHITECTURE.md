@@ -4,7 +4,7 @@
 
 Pi Review Studio is a single Go service with an embedded React UI and a subprocess-based agent runtime.
 
-- **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `shard.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
+- **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
 - **Frontend**: React 19 + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.jsx`).
 - **Agent**: Pi Coding Agent CLI, invoked once per review (or twice in parallel for two-axis deep reviews).
 - **Storage**: SQLite (`data/review.sqlite`) in WAL mode.
@@ -49,15 +49,13 @@ Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, whil
 - Maintains a persistent bare Git cache under `DATA_DIR/repos/<instance>_<projectId>.git`, incrementally fetches `head_sha`/`base_sha`, and checks out an isolated detached `git worktree` per job (with `archive.zip` extraction fallback if `git` is unavailable).
 - Uses native Pi read-only tools directly inside the worktree: `--tools read,grep,find,ls --extension guard.mjs` (no `bash`/`write`/`edit`).
 - Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery.
-- `guard.mjs` enforces `CR_MAX_TURNS` (default `20` per shard) and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing 3 grace turns to emit final JSON; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
-- Large diffs exceeding `CR_SHARD_MIN_LINES` (`2000`) or `CR_SHARD_MIN_CHARS` (`25000`) are automatically split into up to `CR_MAX_SHARDS` (`4`) module-coherent shards and executed concurrently, then deduplicated and merged with conservative old-finding carryover.
+- `guard.mjs` enforces `CR_MAX_TURNS` (default `20`) and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing 3 grace turns to call `submit_review`; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
+- Large diffs exceeding `CR_INLINE_DIFF_CHARS` (`25000`) switch to **Manifest-First**: per-file patches are written to `<worktree>/.pi-review-diff/` and only a compact churn-sorted manifest is placed in the initial prompt so Pi inspects files on demand via `read`/`grep`.
 - Default thinking level is `low` (`CR_THINKING`); when Matt Pocock `code-review` is selected and a spec exists, `standards` and `spec` axes run in parallel.
 
 ## Diff Collection and Incremental Re-review
 
-`Job.diff` prefers a local unified diff generated from the persistent bare Git cache (`git diff --no-ext-diff --no-color -U3 <base> <head>`), with a 400,000-character collection ceiling; it falls back to GitLab `/merge_requests/:iid/diffs` pagination (`per_page=30`, max 67 pages) when local diff is unavailable. Pure renames, mode-only changes and empty files are skipped without marking partial. Genuine truncation (too-large/collapsed/over-limit/read failure) marks `partial=true` and records `skippedFiles`, which is shown in the MR comment; conclusion is `复核不完整，待确认`.
-
-Both Quick and Deep modes automatically shard large diffs exceeding `CR_SHARD_MIN_LINES` / `CR_SHARD_MIN_CHARS` into up to `CR_MAX_SHARDS` module-coherent shards; quick shards run without repository tools, deep shards keep the read-only worktree tools.
+`Job.diff` prefers a local unified diff generated from the persistent bare Git cache (`git diff --no-ext-diff --no-color -w -U3 <base> <head>`), with no default total-character cap (`MAX_DIFF_CHARS=0`); it falls back to GitLab `/merge_requests/:iid/diffs` pagination (`per_page=30`, max 67 pages) when local diff is unavailable. Pure renames, whitespace-only changes, mode-only changes and empty files are skipped without marking partial. Genuine failures (single file > 512KB, GitLab too-large/collapsed, explicit `MAX_DIFF_CHARS` overflow, or read failure) mark `partial=true` and record `skippedFiles`.
 
 `Job.incrementalDiff` is used for non-manual reviews when a previous successful state exists for the same MR and policy:
 
