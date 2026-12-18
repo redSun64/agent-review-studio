@@ -363,7 +363,7 @@ func change(b M) (M, error) {
 	if k != 0 {
 		v["name"] = name
 		if name == "" {
-			return nil, bad
+			return nil, errors.New("请填写名称")
 		}
 		for j, r := range d[k] {
 			if i != j && r["name"] == name && (k != 3 || v["version"] == r["version"]) {
@@ -442,7 +442,10 @@ func change(b M) (M, error) {
 	case 4, 5:
 		u, e := url.Parse(str(v["url"]))
 		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" {
-			return nil, bad
+			if k == 4 {
+				return nil, errors.New("请填写有效的 Base URL")
+			}
+			return nil, errors.New("请填写有效的 GitLab URL")
 		}
 		delete(v, "env")
 		if k == 5 {
@@ -452,13 +455,22 @@ func change(b M) (M, error) {
 			}
 		}
 		if k == 4 {
-			if !regexp.MustCompile(`^[\w.-]+$`).MatchString(name) || old != nil && old["name"] != name || len(arr(v["models"])) == 0 || protocols[str(v["api"])] == "" {
-				return nil, bad
+			if !regexp.MustCompile(`^[\w.-]+$`).MatchString(name) {
+				return nil, errors.New("Provider ID 只能包含字母、数字、下划线、点和短横线")
+			}
+			if old != nil && old["name"] != name {
+				return nil, errors.New("Provider ID 创建后不可修改")
+			}
+			if protocols[str(v["api"])] == "" {
+				return nil, errors.New("请选择有效的 API 协议")
+			}
+			if len(arr(v["models"])) == 0 {
+				return nil, errors.New("请至少选择一个可用模型")
 			}
 			for _, m := range arr(v["models"]) {
 				id, ok := m.(string)
 				if !ok || strings.TrimSpace(id) == "" || strings.HasPrefix(id, "-") {
-					return nil, bad
+					return nil, errors.New("模型 ID 不能为空且不能以 - 开头")
 				}
 			}
 			secret := strings.TrimSpace(str(v["apiKey"]))
@@ -495,7 +507,7 @@ func change(b M) (M, error) {
 						}
 					}
 					if !found {
-						return nil, bad
+						return nil, errors.New("已有策略引用的模型不能取消，请先调整相关策略")
 					}
 				}
 			}
