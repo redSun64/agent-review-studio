@@ -217,11 +217,26 @@ func (j *Job) prepare(ctx context.Context, mr M, target string) (string, string,
 func safe(v any) string {
 	return "\u200b" + strings.NewReplacer("\r", " ", "\n", " ", "@", "＠", "<", "＜", ">", "＞", "`", "'").Replace(str(v))
 }
+func commentText(v any, limit int) string {
+	s := strings.TrimSpace(str(v))
+	r := []rune(s)
+	if len(r) > limit {
+		return safe(string(r[:limit])) + "…"
+	}
+	return safe(s)
+}
+
 func (j *Job) comment(ctx context.Context, axes []string) error {
 	r := j.record
 	marker := fmt.Sprintf("<!-- pi-agent-cr:%d -->", j.policy)
 	var report strings.Builder
-	fmt.Fprintf(&report, "%s\n## pi agent CR · %s\n%s · %s审查 · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], safe(r["policyName"]), r["mode"], clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	policy := str(r["policyName"])
+	mode := str(r["mode"])
+	meta := safe(policy)
+	if mode != "" && policy != mode && policy != mode+"审查" {
+		meta += " · " + safe(mode) + "审查"
+	}
+	fmt.Fprintf(&report, "%s\n## pi agent CR · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
 	for _, axis := range []string{"standards", "spec"} {
 		if axis == "spec" && r["specSkipped"] == true {
 			report.WriteString("\n### 需求一致性\n未找到需求依据，跳过本轮需求核对。\n")
@@ -238,7 +253,7 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 		fmt.Fprintf(&report, "\n### %s · %d 项\n", map[string]string{"standards": "代码规范", "spec": "需求一致性"}[axis], len(items))
 		slices.SortStableFunc(items, func(a, b M) int { return strings.Compare(str(a["priority"]), str(b["priority"])) })
 		for _, f := range items {
-			fmt.Fprintf(&report, "- **%s** `%s` %s → %s (%s)\n", f["priority"], safe(f["location"]), safe(f["problem"]), safe(f["fix"]), safe(f["id"]))
+			fmt.Fprintf(&report, "- **%s** `%s` (%s)\n  - 问题：%s\n  - 修复：%s\n", f["priority"], safe(f["location"]), safe(f["id"]), commentText(f["problem"], 600), commentText(f["fix"], 400))
 		}
 	}
 	for _, x := range arr(r["resolved"]) {
