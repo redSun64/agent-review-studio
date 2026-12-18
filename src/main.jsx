@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Zap,
   BookOpen,
+  LayoutDashboard,
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -95,6 +96,7 @@ const nav = [
   ["模型配置", Server],
   ["GitLab 实例", Gitlab],
   ["合并请求", GitPullRequest],
+  ["首页", LayoutDashboard],
 ];
 const titles = [
   "接入项目",
@@ -104,6 +106,7 @@ const titles = [
   "添加 Provider",
   "连接实例",
   "发起 MR 审查",
+  "查看概览",
 ];
 const desc = [
   "按项目选择审查策略和触发方式，跟踪最近一次合并请求。",
@@ -113,6 +116,7 @@ const desc = [
   "在 Pi Coding Agent 中统一配置模型来源和可用模型。",
   "每个实例只需授权一次，可批量接入多个仓库。",
   "按项目查看未合并与已合并的 MR，可直接查看审查结果、发起审查或重跑。",
+  "展示审查成果、AI 发现的问题统计和最近合并的 MR。",
 ];
 const muted = "text-muted-foreground text-xs";
 const line = "flex items-center gap-2";
@@ -494,9 +498,11 @@ function Studio({ initial, logout }) {
     [mrState, setMrState] = useState("opened"),
     [mrSearch, setMrSearch] = useState(""),
     [mrRows, setMrRows] = useState([]),
+    [dashMerged, setDashMerged] = useState([]),
+    [dashLoading, setDashLoading] = useState(false),
     [mrLoading, setMrLoading] = useState(false);
   const [testMsg, testResult] = useState("");
-  const [page, go] = useState(0);
+  const [page, go] = useState(7);
   const api = (path, body) => request(path, body);
   const [draft, edit] = useState(null),
     [selected, pick] = useState(0),
@@ -669,6 +675,24 @@ function Studio({ initial, logout }) {
       live = false;
     };
   }, [page, mrProject, mrState, mrSearch]);
+  React.useEffect(() => {
+    if (page !== 7) return;
+    let live = true;
+    setDashLoading(true);
+    api("mrs?project=all&state=merged")
+      .then((v) => {
+        if (live) setDashMerged(v.rows || []);
+      })
+      .catch((e) => {
+        if (live) fail(e.message);
+      })
+      .finally(() => {
+        if (live) setDashLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [page]);
   React.useEffect(() => testResult(""), [d?.url, d?.token]);
   let position = 0;
   const jobs = reviews
@@ -693,20 +717,6 @@ function Studio({ initial, logout }) {
   const visible = ps.filter(
     (p) => (!+filter || p.instance === +filter - 1) && p.name.includes(q),
   );
-  const showMRs = (i = -1) => {
-    setMrProject(i);
-    setMrState("opened");
-    setMrSearch("");
-    go(6);
-    window.scrollTo(0, 0);
-  };
-  const launch = (p, extra = {}) =>
-    open(6, -1, {
-      project: ps.indexOf(p),
-      policy: p.policy,
-      iid: "",
-      ...extra,
-    });
   const iid = kind === 6 ? Number(d.iid.trim().replace(/^!/, "")) : 0;
   const duplicate =
     kind === 6 &&
@@ -972,17 +982,6 @@ function Studio({ initial, logout }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => showMRs(ps.indexOf(p))}
-                  >
-                    <GitPullRequest />
-                    MR 列表
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => launch(p)}>
-                    审查 MR
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
                     onClick={() => open(0, ps.indexOf(p))}
                   >
                     配置
@@ -1003,6 +1002,185 @@ function Studio({ initial, logout }) {
     );
   }
   function overview() {
+    if (page === 7) {
+      const successReviews = reviews.filter((r) => r.status === "success");
+      const latestMap = new Map();
+      for (const r of successReviews) {
+        const key = `${r.instance ?? 0}:${r.projectId}:${r.mrIid}`;
+        if (!latestMap.has(key)) latestMap.set(key, r);
+      }
+      const latest = [...latestMap.values()];
+      const issueIds = new Set();
+      const openIds = new Set();
+      for (const r of reviews) {
+        for (const f of r.findings || []) if (f.id) issueIds.add(f.id);
+        for (const f of r.resolved || []) if (f.id) issueIds.add(f.id);
+      }
+      for (const r of latest) {
+        for (const f of r.findings || []) if (f.id) openIds.add(f.id);
+      }
+      const totalFound = issueIds.size;
+      const openIssues = openIds.size;
+      const resolved = Math.max(0, totalFound - openIssues);
+      const mergedList = [...dashMerged]
+        .sort((a, b) =>
+          String(b.mergedAt || "").localeCompare(String(a.mergedAt || "")),
+        )
+        .slice(0, 6);
+      const recent = reviews.slice(0, 5);
+      const stat = (label, value, sub) => (
+        <Card size="sm" key={label}>
+          <CardHeader className="pb-2">
+            <CardDescription>{label}</CardDescription>
+            <CardTitle className="text-3xl tabular-nums">{value}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className={muted}>{sub}</p>
+          </CardContent>
+        </Card>
+      );
+      const latestFor = (m) =>
+        latest.find(
+          (r) =>
+            (r.instance ?? 0) === (m.instance ?? 0) &&
+            r.projectId === m.projectId &&
+            r.mrIid === m.iid,
+        );
+      return (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {stat(
+              "已审查 MR",
+              latest.length,
+              `完成 ${successReviews.length} 次审查`,
+            )}
+            {stat("累计发现问题", totalFound, "包含待处理与已解决问题")}
+            {stat("待处理问题", openIssues, "最新一次审查仍未解决")}
+            {stat("已解决问题", resolved, "复审确认已解决")}
+          </div>
+          {jobs.length > 0 && running(ps)}
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+            <Card className="py-0">
+              <CardHeader className="border-b px-4 py-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <GitPullRequest className="size-4 text-emerald-700" />
+                  最近合并的 MR
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {dashLoading ? (
+                  <p className={`${muted} py-6 text-center`}>
+                    正在获取已合并 MR…
+                  </p>
+                ) : mergedList.length ? (
+                  mergedList.map((m) => {
+                    const r = latestFor(m);
+                    return (
+                      <div
+                        key={`${m.projectId}:${m.iid}`}
+                        className="flex items-center gap-3 justify-between border-b py-3 last:border-b-0 last:pb-0"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium">
+                              {m.projectName}
+                            </span>
+                            <code className="text-emerald-800">
+                              !{m.iid}
+                            </code>
+                          </div>
+                          <div
+                            className="mt-0.5 truncate text-sm"
+                            title={m.title}
+                          >
+                            {m.title}
+                          </div>
+                          <div className={muted}>
+                            {m.author ? m.author + " · " : ""}
+                            {m.mergedAt
+                              ? new Date(m.mergedAt).toLocaleString("zh-CN") +
+                                " 合并"
+                              : ""}
+                          </div>
+                        </div>
+                        {r ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-auto px-0"
+                            onClick={() =>
+                              edit({ kind: 2, index: -1, data: r })
+                            }
+                          >
+                            <Badge variant="secondary">
+                              {r.conclusion || "已完成"}
+                            </Badge>
+                          </Button>
+                        ) : (
+                          <Badge variant="outline">未审查</Badge>
+                        )}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <p className={`${muted} py-6 text-center`}>
+                    暂无已合并 MR
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+            <Card className="py-0">
+              <CardHeader className="border-b px-4 py-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <History className="size-4 text-emerald-700" />
+                  最近审查
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {recent.length ? (
+                  recent.map((r) => (
+                    <Button
+                      key={r.id}
+                      variant="ghost"
+                      className="w-full h-auto justify-between gap-3 border-b rounded-none py-3 last:border-b-0 text-left"
+                      onClick={() =>
+                        ["queued", "running"].includes(r.status)
+                          ? monitor({
+                              id: r.id,
+                              name: r.projectName,
+                              mr: r.mrIid,
+                              test: r.mergedTest,
+                              rule: r.policyName,
+                              model: r.model,
+                            })
+                          : edit({ kind: 2, index: -1, data: r })
+                      }
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm">
+                          {r.projectName} !{r.mrIid}
+                        </span>
+                        <span className={`block ${muted} mt-0.5`}>
+                          {r.policyName} ·{" "}
+                          {new Date(r.createdAt).toLocaleString("zh-CN")}
+                        </span>
+                      </span>
+                      <Badge variant="secondary">
+                        {r.status === "success"
+                          ? r.conclusion
+                          : states[r.status] || r.status}
+                      </Badge>
+                    </Button>
+                  ))
+                ) : (
+                  <p className={`${muted} py-6 text-center`}>暂无审查记录</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      );
+    }
     if (page === 0)
       return (
         <>
@@ -1617,17 +1795,15 @@ function Studio({ initial, logout }) {
                     autoComplete="new-password"
                     value={d.secret || ""}
                     placeholder={
-                      d.hasSecret
-                        ? "已设置项目密钥，留空保留"
-                        : `留空沿用实例「${host.name}」的密钥`
+                      d.hasSecret ? "已设置，留空保留" : "填写 GitLab 项目 Webhook Secret Token"
                     }
                     onChange={(e) => update("secret", e.target.value)}
                   />
                 </Field>
                 <p className={muted}>
                   {d.hasSecret
-                    ? "当前项目使用独立 Webhook 密钥；留空保存将保留原密钥。"
-                    : `当前沿用实例「${host.name}」中配置的 Webhook 密钥，也可在此为项目单独设置。`}
+                    ? "当前项目已设置独立 Webhook 密钥；留空保存将保留原密钥。"
+                    : "请在 GitLab 项目 Settings → Webhooks 中设置相同的 Secret Token。"}
                 </p>
               </CardContent>
             </Card>
@@ -1852,23 +2028,9 @@ function Studio({ initial, logout }) {
         {kind === 4 ? (
           <ModelPicker draft={draft} api={api} update={update} />
         ) : (
-          <>
-            {" "}
-            <Field name="Webhook 密钥">
-              <Input
-                type="password"
-                placeholder={
-                  d.hasSecret ? "已设置，留空保留" : "配置 Webhook 时需填写"
-                }
-                onChange={(e) => update("secret", e.target.value)}
-              />
-            </Field>
-            {!isNew && (
-              <code className="break-all">
-                {location.origin}/webhook?instance={draft.index}
-              </code>
-            )}
-          </>
+          <p className={muted}>
+            Webhook 地址和 Secret Token 请在对应项目的配置中查看和设置。
+          </p>
         )}
       </>
     );
@@ -1905,9 +2067,9 @@ function Studio({ initial, logout }) {
         </SidebarHeader>
         <SidebarContent>
           {[
-            ["工作台", [0, 6, 1, 2]],
+            ["工作台", [7, 0, 6, 1, 2]],
             ["资源", [3, 5]],
-            ["Harness 系统配置", [4]],
+            ["AI 配置", [4]],
           ].map(([title, ids]) => (
             <SidebarGroup key={title}>
               <SidebarGroupLabel>{title}</SidebarGroupLabel>
@@ -1947,7 +2109,7 @@ function Studio({ initial, logout }) {
       </Sidebar>
       <SidebarInset>
         <div className="flex items-center gap-3 border-b px-5 h-14">
-          <SidebarTrigger />
+          <SidebarTrigger className="text-foreground border border-border/60 bg-background shadow-xs shrink-0" />
           <Separator orientation="vertical" className="max-h-4" />
           <span className={muted}>Pi Coding Agent</span>
           <ChevronRight className="size-3" />
@@ -1961,7 +2123,7 @@ function Studio({ initial, logout }) {
               </h1>
               <p className="text-sm text-muted-foreground mt-2">{desc[page]}</p>
             </div>
-            {page !== 2 && !(page === 6 && !ps.length) && (
+            {![2, 6, 7].includes(page) && (
               <Button onClick={() => open(page)}>
                 {page === 3 ? <Upload /> : <Plus />}
                 {titles[page]}

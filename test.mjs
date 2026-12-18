@@ -269,6 +269,7 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
         p.getByRole("button", { name, exact: true }).first().click();
       await p.locator("input").fill("test");
       await click("登录");
+      await click("项目");
       await click("接入项目");
       await p.getByText("org/demo", { exact: true }).click();
       await p.getByText("org/demo2", { exact: true }).click();
