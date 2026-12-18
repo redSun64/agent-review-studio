@@ -54,13 +54,17 @@ func runPi(ctx context.Context, dir, snapshot string, p M, model, prompt string,
 	if key == "" {
 		key = "local"
 	}
+	thinkingLevel := env("CR_THINKING", "medium")
+	if snapshot == "" {
+		thinkingLevel = env("CR_QUICK_THINKING", "off")
+	}
 	def := M{"id": model, "name": model}
 	for _, v := range arr(old["models"]) {
 		if obj(v)["id"] == model {
 			def = obj(v)
 		}
 	}
-	if _, ok := def["reasoning"]; !ok && env("CR_THINKING", "medium") != "off" {
+	if _, ok := def["reasoning"]; !ok && thinkingLevel != "off" {
 		def["reasoning"] = true
 	}
 	params["baseUrl"] = p["url"]
@@ -72,7 +76,7 @@ func runPi(ctx context.Context, dir, snapshot string, p M, model, prompt string,
 		return "", e
 	}
 	exe, args := piCommand()
-	args = append(args, "--no-session", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--thinking", env("CR_THINKING", "medium"), "--provider", name, "--model", model)
+	args = append(args, "--no-session", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--thinking", thinkingLevel, "--provider", name, "--model", model)
 	limit := optIntEnv("REVIEW_TIMEOUT_MS", 0)
 	if snapshot != "" {
 		ext, e := filepath.Abs("readonly.mjs")
@@ -147,6 +151,9 @@ func parse(raw, axis string, prior []any) ([]any, error) {
 		}
 	}
 	if !ok || v.Findings == nil && v.Resolved == nil {
+		if raw == "" {
+			return nil, errors.New("模型返回空内容，请检查模型配置或关闭思考")
+		}
 		preview := []rune(raw)
 		if len(preview) > 160 {
 			preview = preview[:160]
