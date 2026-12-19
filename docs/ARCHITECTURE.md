@@ -2,11 +2,11 @@
 
 ## Overview
 
-AgentReview is a single Go service with an embedded React UI and a subprocess-based agent runtime.
+AgentReview is a single Go service that serves the React UI and a subprocess-based agent runtime.
 
 - **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.tsx`).
-- **Agent**: Pi Coding Agent CLI, invoked once per review (or twice in parallel for two-axis deep reviews).
+- **Agent**: Pi Coding Agent CLI, invoked once per review; the selected Skill may delegate up to two parallel read-only subagents for substantial changes.
 - **Storage**: SQLite (`data/review.sqlite`) in WAL mode.
 
 ## Request and Job Flow
@@ -36,21 +36,16 @@ Studio UI ──────────► POST /api/studio/run ──► submi
 
 Up to `CR_MAX_CONCURRENT_JOBS` (default `3`) distinct MRs run concurrently, while tasks targeting the same MR (`j.lock`) are serialized. Newer commits automatically cancel in-flight and queued stale jobs for the same MR + policy (Cancel-on-Supersede), Webhook `close`/`merge`/`draft=true` events immediately stop active reviews, and rapid consecutive Webhook pushes are coalesced via `CR_WEBHOOK_DEBOUNCE_SEC` (default `5`s). Task records are persisted to SQLite, and tasks interrupted by a restart are marked failed on startup.
 
-## Review Modes
+## Review Runtime & Policies
 
-### Quick (Fast Agent Profile)
+All reviews share one read-only Agent runtime:
 
-- Shares the same isolated `git worktree` (reusing the bare cache already fetched for diffing), native `--skill` loading, `read,grep,find,ls,submit_review` tools, and Manifest-First large-diff mode as Deep.
-- Optimized for low latency: skips GitLab `/commits` and `/issues` API calls, runs single-axis (`standards` only), defaults to `CR_QUICK_THINKING=off` and `CR_QUICK_MAX_TURNS=6`.
-
-### Deep
-
-- Maintains a persistent bare Git cache under `DATA_DIR/repos/<instance>_<projectId>.git`, incrementally fetches `head_sha`/`base_sha`, and checks out an isolated detached `git worktree` per job (with `archive.zip` extraction fallback if `git` is unavailable).
-- Uses native Pi read-only tools directly inside the worktree: `--tools read,grep,find,ls --extension guard.mjs` (no `bash`/`write`/`edit`).
-- Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery.
-- `guard.mjs` enforces `CR_MAX_TURNS` (default `20`) and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing 3 grace turns to call `submit_review`; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
-- Every MR in a Git worktree receives a compact churn-sorted changed-file manifest and inspects diffs, commit history, and pre-change file versions on demand via safe read-only Git tools (`git_diff`, `git_log`, `git_show`) registered in `guard.mjs` (available to both the parent agent and `subagent` children).
-- Default thinking level is `low` (`CR_THINKING`); when Matt Pocock `code-review` is selected and a spec exists, `standards` and `spec` axes run in parallel.
+- Maintains a persistent bare Git cache under `DATA_DIR/repos/<instance>_<projectId>.git`, incrementally fetches `head_sha`/`base_sha`, and checks out an isolated detached `git worktree` per job (with `archive.zip` extraction fallback if `git` is unavailable, then plain-diff fallback).
+- Uses native Pi read-only tools directly inside the worktree (`read`, `grep`, `find`, `ls`, `subagent`, `submit_review`) plus read-only git tools (`git_diff`, `git_log`, `git_show` when a Git baseline is available); `guard.mjs` blocks shell/write access.
+- Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery. When no worktree is available, `SKILL.md` text is injected into the prompt instead.
+- `guard.mjs` enforces `CR_MAX_TURNS` and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing grace turns to call `submit_review`; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
+- Every MR in a Git worktree receives a compact churn-sorted changed-file manifest and inspects diffs, commit history, and pre-change file versions on demand via the read-only Git tools (available to both the parent agent and `subagent` children).
+- Policy profiles control model, Skill packs, turn limits, thinking level, CI gate, and follow-up behavior. The default `轻量审查` profile uses 6 turns / thinking `off`; `深度审查` uses 20 turns / thinking `low`. Both use the same engine; the built-in curated `code-review` Skill configures the two-axis review method (Spec Alignment + Runtime Risk, Performance & Blast Radius, Security), while teams can import and select their own Skills.
 
 ## Diff Collection and Incremental Re-review
 
@@ -70,11 +65,11 @@ Reviews store the last `commitSha`, `baseSha`, `findings` and conclusion per MR 
 - Pi runs with `--mode json`; `progress.go` parses `turn_start`, `message_update` (`thinking_delta`, `text_delta`), `tool_execution_start/end`, and `message_end` events. Model errors (`stopReason=error/aborted/length`) are propagated to the task error.
 - Output is collected through the `submit_review` tool registered by `guard.mjs` (Tool-as-Output): the model submits `{ findings, resolved }` as structured tool arguments, `guard.mjs` validates priority/required fields and writes `<taskDir>/result.json`, and Go reads that file directly instead of parsing assistant message prose. Soft-braking blocks all exploration tools except `submit_review`.
 - `parse()` consumes the `submit_review` result (and remains tolerant as a fallback), normalizes IDs (quotes/brackets/#/whitespace), assigns fresh IDs to unknown/duplicate new findings, ignores duplicate resolved IDs, and conservatively retains omitted old findings.
-- Each `findings` item has `priority` (P0–P3), `axis`, `location`, Chinese `problem`, `fix`, `id`.
+- Each `findings` item has `priority` (P0–P3), optional `category` (`需求一致性` / `性能风险` / `逻辑缺陷` / `影响面风险` / `安全`), `axis`, `location`, Chinese `problem`, `fix`, `id`.
 
 ## Skill Injection
 
-Skill packages are stored in SQLite (`config.Data[3]`). During inference, the selected pack's `SKILL.md` and `references/*.{md,txt}` are prepended to the prompt (up to 100 KB). Scripts are never executed. Pi's own skill loader is disabled (`--no-skills`) so Studio controls injection and axis separation.
+Skill packages are stored in SQLite (`config.Data[3]`). During inference, selected packs are synced into `<taskDir>/skills/` and loaded natively by Pi via `--skill`; when no worktree is available, their `SKILL.md` text is prepended to the prompt. Scripts are never executed. The built-in `code-review` pack is versioned and auto-upgraded on startup when its version or title changes.
 
 ## Progress Streaming
 

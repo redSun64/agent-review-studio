@@ -1,129 +1,184 @@
-# AgentReview
+<div align="center">
+  <img src="src/pi.svg" width="96" height="96" alt="AgentReview logo" />
+  <h1>AgentReview</h1>
+  <p><strong>Out-of-the-box, self-hosted AI code review for GitLab.</strong><br />
+  Built on the Pi Coding Agent harness with configurable review Skills, live agent trace, and one maintained MR comment.</p>
 
-Self-hosted GitLab merge-request review workbench powered by [Pi Coding Agent](https://github.com/earendil-works/pi).
+  <p>
+    <a href="https://github.com/earendil-works/pi"><img alt="Powered by Pi Coding Agent" src="https://img.shields.io/badge/agent-Pi%20Coding%20Agent-18181b?style=flat-square"></a>
+    <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
+    <img alt="Go 1.25+" src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white">
+    <img alt="React 19 + TypeScript" src="https://img.shields.io/badge/React%2019-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white">
+    <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-single%20service-059669?style=flat-square">
+  </p>
 
-AgentReview receives GitLab merge-request events, runs AI code reviews, follows up previously reported issues across new commits, streams the agent's thinking and tool activity live, and publishes a single maintained summary comment on each MR.
+  <p>
+    <a href="README.zh-CN.md">简体中文</a> · <strong>English</strong>
+  </p>
+</div>
 
-<p>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
-  <a href="https://github.com/earendil-works/pi"><img alt="Powered by Pi Coding Agent" src="https://img.shields.io/badge/agent-Pi%20Coding%20Agent-18181b?style=flat-square"></a>
-  <a href="README.zh-CN.md">简体中文</a>
+![AgentReview dashboard](docs/screenshots/dashboard.png)
+
+## Why AgentReview
+
+AgentReview is a self-hosted GitLab merge-request review workbench built directly on the **Pi Coding Agent harness**. Rather than wrapping a single hard-coded prompt, it runs every review as a real agent session: read-only repository exploration, native tool calling, versioned Skills, optional subagents, structured output validation, and live JSON event streaming — all wrapped in a practical team workflow.
+
+What makes it different:
+
+- **Agent harness architecture, not a prompt wrapper.** The review engine is the Pi Coding Agent runtime: a real tool-calling loop, native Skill loading, a read-only guard extension, subagent delegation, turn/token budgets, wrap-up fallback, and streamed events that drive the UI.
+- **Review methodology is configurable.** What gets reviewed, what gets ignored, and how strict the review is all live in Skill packages, selected per strategy. Teams can import their own Skills or combine multiple packs instead of being locked into one fixed rubric.
+- **Curated built-in Skills as a head start.** The project ships with accumulated review Skills — such as `AgentReview · Spec & Risk`, which focuses on specification alignment and runtime/performance/blast-radius/security risks — so it is useful immediately, while remaining fully customizable.
+- **Out of the box and self-hosted.** One Go service serves the built React UI and REST/SSE API and stores everything in a single SQLite file. No Redis, no external queue, no separate frontend server; just a model provider and a GitLab token.
+
+## Highlights
+
+- **Built on the Pi Coding Agent harness.** Every review is a real Pi Coding Agent session with a multi-turn tool loop, native Skill loading (`--skill`), read-only tools and read-only Git inspection, optional read-only subagents, budget enforcement, and JSON event streaming.
+- **Configurable, Skill-based review.** Review criteria are versioned Skill packages (`SKILL.md` + references) selected per strategy. Import your own ZIP Skills, combine several packs, or switch focus per team — style rules, requirement checks, architecture guidelines, or runtime risk are all up to your Skill configuration. Built-in curated Skills give you a strong default.
+- **Out-of-the-box setup.** Built-in Skill packs auto-upgrade on startup, the UI covers Provider setup, model discovery, connection tests, GitLab hosts, projects, strategies, and MR review management, and SQLite keeps deployment to a single service.
+- **Live, transparent agent trace.** Watch model thinking, tool calls, tool results, subagent work, and streamed Markdown in real time over SSE; minimise, expand, reconnect, or stop a review at any time.
+- **GitLab-native and low-noise.** Webhook, CI, and manual triggers; project-level webhook secrets; **one summary comment per MR updated in place** via a hidden marker; open/merged MR list with one-click review or rerun.
+- **Issue lifecycle & incremental re-review.** Previous findings are carried forward by stable ID; follow-up reviews confirm fixes as resolved and keep unresolved or unverified issues open. New pushes re-review only the incremental diff, with automatic fallback to a full diff when history or baselines are unusable.
+- **Read-only agent workspace.** Each review runs against an isolated git worktree with a read-only tool boundary enforced by `guard.mjs` (`read`, `grep`, `find`, `ls`, plus read-only `git_diff` / `git_log` / `git_show`, and optional read-only subagents). No shell, no writes. Results are submitted through a schema-validated `submit_review` tool (Tool-as-Output), with a graceful no-tools wrap-up pass if a turn or token budget is hit.
+- **Large diffs handled without blowing context.** A churn-sorted changed-file manifest is injected first; the agent pulls diffs and historical versions on demand. If git is unavailable, the service falls back to an archive snapshot or plain diff mode.
+- **Bring any model.** OpenAI Completions, OpenAI Responses, and Anthropic Messages protocols; model discovery and connection testing in the UI; multiple providers and models per strategy.
+- **Built for real usage.** Concurrent MR pool (default 3 distinct MRs; same MR serialized), duplicate-task reuse, CI gates (`report only` / `block P0` / `block P0 & P1`), responsive UI for 2K/4K displays, Chinese and English documentation.
+
+## Screenshots
+
+| Merge requests | Review detail |
+| --- | --- |
+| ![Merge requests](docs/screenshots/merge-requests.png) | ![Review detail](docs/screenshots/review-detail.png) |
+
+<p align="center">
+  <img src="docs/screenshots/policy-editor.png" alt="Strategy & Skill configuration" width="78%" />
 </p>
 
-## Features
+## How it works
 
-- **GitLab-native workflow** — Webhook and CI triggers, project-level webhook secret, idempotent in-place MR comments, MR list with open/merged tabs.
-- **Unified Agent Engine with Quick & Deep profiles** — Both modes run on the same bare Git cache, isolated worktree, native read-only tools, native Skill loading, and Manifest-First large-diff mode; Quick accelerates via single-axis (`standards`), zero extra commits/issues API calls, `thinking=off`, and `6` max turns.
-- **Issue lifecycle tracking** — carries previous findings forward by ID, confirms fixes through follow-up reviews, and reports `未发现问题` / `N 项待处理` / `问题已收敛` / `复核不完整，待确认`.
-- **Incremental re-review** — on a new push to the same MR and policy, compares the previously reviewed SHA with the new SHA and reviews only the incremental diff, falling back to a full diff when history is missing, partial, or the target base changed.
-- **Read-only agent boundary** — deep reviews check out an isolated git worktree and expose only native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`; no shell or write tools. Review results are submitted via a validated `submit_review` tool (Tool-as-Output) instead of parsing assistant prose.
-- **Live progress viewer** — streams model thinking, assistant output, tool calls and tool results; Markdown output is rendered with [Streamdown](https://github.com/vercel/streamdown). Supports minimising, expanding, and stopping a task.
-- **Management dashboard** — review volume, discovered/open/resolved issues, severity distribution, high-risk findings, project ranking, and recently merged MRs.
-- **SQLite persistence** — single-file storage for configuration, tasks, follow-up state and admin sessions.
-- **Task control** — concurrent MR pool (default 3 distinct MRs, same MR serialized), duplicate-task reuse, and a Stop button for running or queued jobs.
-
-## Architecture
-
-```text
-GitLab Webhook / CI / Studio UI
-              │
-              ▼
-   Go HTTP server + FIFO queue
-   ├─ GitLab REST client (MR, diffs, compare, archive, notes)
-   ├─ Prompt / Skill injection
-   ├─ Pi CLI JSON event collector ──► SSE progress viewer
-   ├─ Structured findings parser & comment publisher
-   └─ SQLite (config, tasks, review state, sessions)
-              │
-              ▼
-    Pi Coding Agent CLI (subprocess)
-    ├─ Quick: single pass, no tools
-    └─ Deep: guard.mjs + git worktree (read / grep / find / ls)
+```mermaid
+flowchart LR
+  GL[GitLab Webhook / CI / MR list] --> API[Go HTTP service]
+  UI[AgentReview Studio UI] --> API
+  API --> Q[Queue + per-MR lock]
+  Q --> PI[Pi Coding Agent subprocess]
+  PI --> G[guard.mjs read-only boundary]
+  G --> WT[Isolated git worktree / archive]
+  PI --> SSE[SSE live progress]
+  API --> DB[(SQLite)]
+  API --> NOTE[Single maintained MR comment]
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed design.
+1. **Trigger** — a GitLab Webhook event, CI request, or manual action queues a review; duplicate work for the same MR + commit + policy is reused, and older running jobs for that MR are superseded on new pushes.
+2. **Context** — the service collects the diff, changed-file manifest, MR description, linked issues, repo standards/spec documents, and previous findings (for incremental re-reviews).
+3. **Review** — the Pi Coding Agent runs as a subprocess with the selected model, strategy, and Skill packs, inspecting the isolated read-only workspace.
+4. **Publish** — findings are validated and stored in SQLite; streaming updates go to the Studio progress viewer, and a single summary note is created or updated in place on the MR.
 
-## Quick Start (Docker)
+## Get started
 
-Prerequisites: Docker 24+, Docker Compose v2.
+### Docker Compose (recommended)
+
+Requirements: Docker 24+, Docker Compose v2.
 
 ```bash
 cp .env.example .env
 # Edit .env:
 #   STUDIO_ADMIN_TOKEN=<random strong token>
-#   LLM_API_KEY=<key if your configured provider references it>
+#   LLM_API_KEY=<optional: only if a configured provider references it>
 docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:3099` and log in with `STUDIO_ADMIN_TOKEN`.
+Open <http://127.0.0.1:3099> and sign in with `STUDIO_ADMIN_TOKEN`.
 
-First-time setup in the UI:
+### Run from source
 
-1. Add a model Provider and select available models.
-2. Create a review strategy (Quick or Deep, provider/model, Skill packages).
-3. Connect a GitLab instance (URL + personal access token).
-4. Add projects, choose strategy and trigger mode.
-5. Copy the **project webhook URL and Secret Token** from the project configuration, then add them in the GitLab project under **Settings → Webhooks** with **Merge request events** enabled.
-6. Optionally configure CI triggers using [gitlab-ci.example.yml](gitlab-ci.example.yml).
-
-Runtime data lives in `data/` and `pi-config/`, both mounted as volumes.
-
-## Local Development
-
-Prerequisites: Go 1.25.3+, Node.js 24, npm.
+Requirements: Go 1.25.3+, Node.js 22+ (Node 24 recommended), npm, and the Pi CLI (`@earendil-works/pi-coding-agent@1.10.0`).
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent@1.10.0
 npm ci
 npm run typecheck
 npm run build
-go test ./...
-go run .
+go build .
+# Create .env with STUDIO_ADMIN_TOKEN=<token>, then:
+./pi-agent-cr        # Windows: .\pi-agent-cr.exe
 ```
 
-The server listens on `127.0.0.1` by default; set `PORT` to override. On Windows, if the global `pi` command is unavailable, set `PI_CLI_JS` to the absolute path of Pi's `dist/bundle/cli.js`.
+The server listens on `127.0.0.1:3000` by default. On Windows, if the global `pi` command is unavailable, set `PI_CLI_JS` to the absolute path of Pi's `dist/bundle/cli.js`.
 
-`npm test` builds the server and runs the integration test suite with an isolated directory, mock GitLab, mock model gateway, and the real Pi CLI on port `18765`. Set `UI_CHECK=1` (with a compatible Chromium available) to also verify the UI.
+### First review in five steps
 
-## Environment Variables
+1. **模型配置 (Model providers)** — add a Provider (Base URL, protocol, API key), discover models, test the connection, and save.
+2. **审查策略 (Review strategy)** — pick a provider/model, Skill pack, exploration turn limit, thinking level, and CI gate.
+3. **GitLab 实例 (GitLab hosts)** — connect a GitLab instance with a personal access token.
+4. **接入项目 (Projects)** — select repositories, assign a strategy and trigger mode; copy the project **Webhook URL and Secret Token** into GitLab under **Settings → Webhooks** with **Merge request events** enabled (or use [gitlab-ci.example.yml](gitlab-ci.example.yml)).
+5. **合并请求 (Merge requests)** — review or rerun an MR manually and watch the live progress window.
 
-Only a small set of runtime variables is needed:
+Runtime data is stored in `data/` (`review.sqlite`); provider keys, GitLab tokens, and webhook secrets are managed in the UI and kept there.
 
-| Variable | Purpose |
+## Built-in curated Skills & configurable review
+
+Review methodology is data, not compiled logic. Skills are versioned packages (`SKILL.md` plus reference files) stored in SQLite, enabled per strategy, and loaded into the Pi Coding Agent session. You can keep several packs, import your own ZIP packages, and switch them per strategy without changing the service.
+
+The built-in `AgentReview · Spec & Risk` pack is a curated skill that ships ready to use and auto-upgrades on startup. Its focus:
+
+| Area | What it checks |
 | --- | --- |
-| `HOST_PORT` | Host port mapped by Docker Compose (default `3099`) |
-| `PORT` | Container/local server port (default `3000`, Compose maps to `3000`) |
-| `STUDIO_ADMIN_TOKEN` | Required super-admin login token |
-| `LLM_API_KEY` | Referenced by a provider's `env` field when configured that way |
+| **Spec Alignment** | Missing or partial requirements, logic deviations from the MR description / linked issues / `docs` & `specs` documents, unintended scope creep |
+| **Performance & Resources** | N+1 queries or RPCs in loops, unbounded queries / missing pagination / full scans / missing index consideration, blocking I/O, memory or lock contention, missing timeouts/context/cancellation, resource leaks |
+| **Correctness & Concurrency** | Race conditions, unsynchronized shared state, non-idempotent retries, transaction boundary mistakes, swallowed errors, nil/empty/overflow/timezone/encoding edge cases |
+| **Blast Radius** | Callers and consumers of changed functions, APIs, schemas, or config keys; silent behavioral breaks and backward-incompatible changes |
+| **Security** | Auth/authz bypasses, SQL/command/path-traversal injection, unsafe deserialization, sensitive data/secret exposure |
 
-Optional limits and tuning (unset/`0` means unlimited by default, to let long reviews finish):
+For this curated Skill, formatting, import ordering, comment style, subjective naming/refactoring preferences, and issues already enforced by compilers, type-checkers, or linters are deliberately out of scope. These boundaries belong to the Skill — a custom Skill can review whatever your team cares about.
+
+Every finding must cite `file:line`, a concrete trigger condition and impact, and an actionable fix. Categories used by this Skill: `需求一致性` / `性能风险` / `逻辑缺陷` / `影响面风险` / `安全`. Priorities: `P0` catastrophic/data loss, `P1` serious bug/outage/security issue, `P2` moderate defect/edge case, `P3` minor real risk. For a small diff the agent reviews directly; for substantial changes it can delegate at most two parallel read-only subagents.
+
+See [builtin/code-review/SKILL.md](builtin/code-review/SKILL.md) for the full prompt.
+
+## Review lifecycle & triggers
+
+- **Triggers** — Webhook (`POST /webhook?instance=0`, `X-Gitlab-Token`, MR open/reopen/push/draft-ready events), CI (`POST /api/ci/review?instance=0`, waits for the result and returns `422` when blocked or incomplete), and manual runs from the Studio.
+- **Incremental follow-up** — each new push compares the previously reviewed SHA with the new SHA and reviews only the new commits when possible. Known findings keep their IDs; confirmed fixes are listed as resolved; remaining or unverified findings stay open. Conclusions distinguish `未发现问题`, `N 项待处理`, `问题已收敛`, and `复核不完整，待确认`.
+- **CI gates** — `仅报告`, `阻断 P0`, or `阻断 P0 和 P1`.
+- **Compatibility** — existing summary comments created by earlier releases are still updated in place via the hidden legacy marker `<!-- pi-agent-cr:<policy> -->`.
+
+## Configuration
+
+Core environment variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MAX_DIFF_CHARS` | unlimited | Optional hard total-character cap during diff collection (`0` = unlimited) |
-| `CR_TOKEN_BUDGET` | unlimited | Per-axis token budget for deep reviews (soft-brake at 85%, positive integer enables) |
-| `CR_MAX_TURNS` | `20` | Per-axis/shared maximum tool-loop turns for deep reviews |
-| `CR_DEEP_TIMEOUT_MS` | unlimited | Deep review timeout in milliseconds |
-| `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | unlimited | Quick review timeout / whole job timeout |
-| `CR_THINKING` | `low` | Thinking level for deep reviews (`off` disables) |
-| `CR_QUICK_THINKING` | `off` | Thinking level for quick reviews |
-| `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is still serialized) |
-| `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (instance prefix when `instance > 0`) |
+| `STUDIO_ADMIN_TOKEN` | required | Super-admin login token |
+| `HOST` / `PORT` | `127.0.0.1` / `3000` | Server bind address and port |
+| `HOST_PORT` | `3099` | Host port published by Docker Compose |
+| `DATA_DIR` | `data` | SQLite and runtime data directory |
+| `PI_AGENT_DIR` | `pi-config` | Pi CLI agent config directory |
+| `LLM_API_KEY` | — | Optional key referenced by a provider when configured via `env` |
 
-Provider credentials, GitLab tokens, project webhook secrets and review state are stored in `data/review.sqlite` and edited from the UI.
+Common tuning variables (unset or `0` means unlimited for budgets/timeouts):
 
-## Triggers
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is always serialized) |
+| `CR_MAX_TURNS` / `CR_QUICK_MAX_TURNS` | `20` / `6` | Max exploration turns for the strategy limits |
+| `CR_TOKEN_BUDGET` | unlimited | Per-review token budget with soft brake |
+| `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | unlimited | Review timeout / whole-job timeout |
+| `CR_WEBHOOK_DEBOUNCE_SEC` | `5` | Debounce window for rapid push events (`0` disables) |
+| `CI_REVIEW_TOKEN_<projectId>` | — | Per-project CI trigger token (prefix with instance index when `instance > 0`) |
 
-- **Webhook**: `POST /webhook?instance=0` with `X-Gitlab-Token`. Only merge-request open / reopen / push / draft-ready events trigger reviews. Comment commands such as `/review` are intentionally ignored.
-- **CI**: `POST /api/ci/review?instance=0` with `X-Gitlab-Token: <CI token>`; waits for the job and returns `422` when blocked or incomplete.
-- **Manual**: start a review or rerun a merged MR from the Studio project/MR lists.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design, lifecycle, and internal modules.
 
-## Review Modes
+## Development & testing
 
-- **Quick**: fast Agent profile sharing the isolated worktree, native read-only tools, native Skills, and Manifest-First large-diff mode; skips extra `/commits` and `/issues` API calls, runs single-axis (`standards`), and defaults to `thinking=off` and `CR_QUICK_MAX_TURNS=6`.
-- **Deep**: maintains a persistent bare Git cache per project and creates an isolated detached worktree for the MR head SHA, exposing native `read`, `grep`, `find`, and `ls` tools through `guard.mjs`. Selected Skill packs are synced into the task directory and loaded natively by Pi. Large diffs switch to Manifest-First (`.pi-review-diff/*.patch` read on demand), with a no-tools wrap-up pass when turn/token limits are hit. With the built-in Matt Pocock `code-review` pack and a spec source, Standards and Spec axes run in parallel.
+```bash
+npm run typecheck   # TypeScript strict check
+npm run build       # Build the UI into public/
+go vet ./...
+go test ./...
+npm test            # Integration test: mock GitLab + mock model gateway + real Pi CLI
+```
 
-Previous findings are passed to the model by ID. Confirmed fixes are marked resolved; unknown or malformed model IDs are normalized instead of failing the whole review.
+`UI_CHECK=1 npm test` additionally runs the Playwright UI flow when a Chromium browser is available. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 
 ## License
 
