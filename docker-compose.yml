@@ -1,5 +1,5 @@
 services:
-  pi-review-studio:
+  agentreview-studio:
     build: .
     init: true
     restart: unless-stopped

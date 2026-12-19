@@ -51,7 +51,7 @@ export function App() {
   if (loading) {
     return (
       <main className="grid min-h-screen place-items-center">
-        <img alt="AgentReview" className="size-10" src={logo} />
+        <img alt="AgentReview Studio" className="size-10" src={logo} />
       </main>
     );
   }
@@ -93,8 +93,8 @@ export function App() {
         <Card>
           <CardHeader>
             <CardTitle className={ROW}>
-              <img alt="AgentReview" className="size-9 rounded-lg" src={logo} />
-              AgentReview
+              <img alt="AgentReview Studio" className="size-9 rounded-lg" src={logo} />
+              AgentReview Studio
             </CardTitle>
             <CardDescription>超级管理员登录</CardDescription>
           </CardHeader>

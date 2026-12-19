@@ -2,7 +2,7 @@
 
 ## Overview
 
-AgentReview is a single Go service that serves the React UI and a subprocess-based agent runtime.
+AgentReview Studio is a single Go service that serves the React UI and a subprocess-based agent runtime.
 
 - **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.tsx`).

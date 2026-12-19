@@ -1,4 +1,5 @@
 {
+  "name": "agentreview-studio",
   "private": true,
   "type": "module",
   "scripts": {

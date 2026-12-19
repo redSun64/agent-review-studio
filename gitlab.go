@@ -255,7 +255,7 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 	if r["incremental"] == true {
 		meta += " · 增量复审"
 	}
-	fmt.Fprintf(&report, "%s\n## AgentReview · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	fmt.Fprintf(&report, "%s\n## AgentReview Studio · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
 	if r["partial"] == true {
 		if sf, ok := r["skippedFiles"].([]string); ok && len(sf) > 0 {
 			shown := sf

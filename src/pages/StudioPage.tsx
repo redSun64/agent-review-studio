@@ -871,13 +871,13 @@ export function StudioPage() {
         <SidebarHeader className="h-16 border-b justify-center px-3 py-2 group-data-[collapsible=icon]:px-2">
           <div className="flex items-center gap-3 rounded-xl px-2 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
             <img
-              alt="AgentReview"
+              alt="AgentReview Studio"
               className="size-9 shrink-0 rounded-xl shadow-sm"
               src={logo}
             />
             <div className="min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
               <div className="text-[15px] font-semibold tracking-tight whitespace-nowrap">
-                AgentReview
+                AgentReview Studio
               </div>
               <div className="mt-0.5 text-[11px] font-normal text-muted-foreground whitespace-nowrap">
                 AI 代码审查工作台
@@ -931,7 +931,7 @@ export function StudioPage() {
           <div className="flex items-center gap-3 min-w-0">
             <SidebarTrigger className="text-foreground border border-border/60 bg-background shadow-xs shrink-0" />
             <Separator orientation="vertical" className="max-h-4" />
-            <span className={MUTED}>AgentReview</span>
+            <span className={MUTED}>AgentReview Studio</span>
             <ChevronRight className="size-3" />
             <span className="truncate">{NAV_ITEMS[page][0]}</span>
           </div>

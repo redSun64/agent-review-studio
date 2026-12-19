@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="src/pi.svg" width="96" height="96" alt="AgentReview logo" />
-  <h1>AgentReview</h1>
-  <p><strong>Out-of-the-box, self-hosted AI code review for GitLab.</strong><br />
+  <img src="src/pi.svg" width="96" height="96" alt="AgentReview Studio logo" />
+  <h1>AgentReview Studio</h1>
+  <p><strong>Out-of-the-box, self-hosted GitLab AI code review studio.</strong><br />
   Built on the Pi Coding Agent harness with configurable review Skills, live agent trace, and one maintained MR comment.</p>
 
   <p>
@@ -17,11 +17,11 @@
   </p>
 </div>
 
-![AgentReview dashboard](docs/screenshots/dashboard.png)
+![AgentReview Studio dashboard](docs/screenshots/dashboard.png)
 
-## Why AgentReview
+## Why AgentReview Studio
 
-AgentReview is a self-hosted GitLab merge-request review workbench built directly on the **Pi Coding Agent harness**. Rather than wrapping a single hard-coded prompt, it runs every review as a real agent session: read-only repository exploration, native tool calling, versioned Skills, optional subagents, structured output validation, and live JSON event streaming — all wrapped in a practical team workflow.
+AgentReview Studio is a self-hosted GitLab merge-request review studio built directly on the **Pi Coding Agent harness**. Rather than wrapping a single hard-coded prompt, it runs every review as a real agent session: read-only repository exploration, native tool calling, versioned Skills, optional subagents, structured output validation, and live JSON event streaming — all wrapped in a practical team workflow.
 
 What makes it different:
 

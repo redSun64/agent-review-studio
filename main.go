@@ -774,7 +774,7 @@ func main() {
 	defer stop()
 	ready.Store(true)
 	go func() {
-		fmt.Println("AgentReview", addr)
+		fmt.Println("AgentReview Studio", addr)
 		if e := server.ListenAndServe(); e != nil && e != http.ErrServerClosed {
 			log.Fatal(e)
 		}

@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="src/pi.svg" width="96" height="96" alt="AgentReview logo" />
-  <h1>AgentReview</h1>
-  <p><strong>开箱即用的自托管 GitLab AI 代码审查工作台。</strong><br />
+  <img src="src/pi.svg" width="96" height="96" alt="AgentReview Studio logo" />
+  <h1>AgentReview Studio</h1>
+  <p><strong>开箱即用的自托管 GitLab AI 代码审查 Studio。</strong><br />
   基于 Pi Coding Agent Harness 架构，支持可配置的审查 Skill、实时 Agent 轨迹，只维护一条 MR 汇总评论。</p>
 
   <p>
@@ -17,11 +17,11 @@
   </p>
 </div>
 
-![AgentReview 首页](docs/screenshots/dashboard.png)
+![AgentReview Studio 首页](docs/screenshots/dashboard.png)
 
-## 为什么选择 AgentReview
+## 为什么选择 AgentReview Studio
 
-AgentReview 是构建在 **Pi Coding Agent Harness** 之上的自托管 GitLab MR 审查工作台。它不是把一套固定提示词包成网页，而是把每次审查都作为一次真实的 Agent 会话运行：只读仓库探索、原生工具调用、版本化 Skill、可选子代理、结构化输出校验和 JSON 事件实时流式输出，外面再套上完整的团队协作流程。
+AgentReview Studio 是构建在 **Pi Coding Agent Harness** 之上的自托管 GitLab MR 审查工作台。它不是把一套固定提示词包成网页，而是把每次审查都作为一次真实的 Agent 会话运行：只读仓库探索、原生工具调用、版本化 Skill、可选子代理、结构化输出校验和 JSON 事件实时流式输出，外面再套上完整的团队协作流程。
 
 它的几个关键差异：
 
