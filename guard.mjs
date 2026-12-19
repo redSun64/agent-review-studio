@@ -534,6 +534,11 @@ export default function (pi) {
             type: "array",
             items: { type: "string" },
           },
+          arch_summary: {
+            type: "array",
+            items: { type: "string" },
+            description: "可选，2-4 条简洁中文架构与模块变更摘要（涉及模块、接口/数据/依赖变更、范围蔓延）",
+          },
         },
         required: ["findings", "resolved"],
       },
@@ -548,11 +553,15 @@ export default function (pi) {
         if (!resultFile) {
           throw new Error("未配置审查结果保存路径");
         }
+        const archSummary = Array.isArray(params.arch_summary)
+          ? params.arch_summary.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 6)
+          : [];
         fs.writeFileSync(
           resultFile,
           JSON.stringify({
             findings: params.findings,
             resolved: params.resolved,
+            arch_summary: archSummary,
           }),
         );
         submitted = true;

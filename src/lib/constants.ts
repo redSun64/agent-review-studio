@@ -21,6 +21,7 @@ export const KIND_PROVIDER = 4;
 export const KIND_HOST = 5;
 export const KIND_RUN = 6;
 export const KIND_DASHBOARD = 7;
+export const KIND_MEMORY = 8;
 
 export const PAGE_TITLES = [
   "接入项目",
@@ -31,6 +32,7 @@ export const PAGE_TITLES = [
   "连接实例",
   "发起 MR 审查",
   "查看概览",
+  "审查记忆",
 ] as const;
 
 export const PAGE_DESCRIPTIONS = [
@@ -41,5 +43,6 @@ export const PAGE_DESCRIPTIONS = [
   "在 AgentReview Studio 中统一配置模型来源和可用模型。",
   "每个实例只需授权一次，可批量接入多个仓库。",
   "按项目查看未合并与已合并的 MR，可直接查看审查结果、发起审查或重跑。",
-  "展示审查成果、AI 发现的问题统计和最近合并的 MR。",
+  "展示审查成果、AI 发现的问题统计、Token 成本与团队审查记忆命中情况。",
+  "管理来自手动录入或 MR 评论（/ignore、/remember）沉淀的误报例外与架构红线，并可一键导出至 AGENTS.md。",
 ] as const;

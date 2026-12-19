@@ -431,6 +431,7 @@ func api(w http.ResponseWriter, r *http.Request) error {
 			if strings.HasSuffix(route, "bootstrap") {
 				out = view(c)
 			}
+			out["memoryStats"] = getMemoryStats()
 			out["stamp"] = stamp
 			if r.URL.Query().Get("since") != stamp {
 				rows, e := history()
@@ -528,6 +529,83 @@ func api(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 			reply(w, 200, M{"status": "stopped"})
+		case "GET memories":
+			statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+			projParam := strings.TrimSpace(r.URL.Query().Get("project"))
+			hasProj := false
+			instFilter, pidFilter := 0, 0
+			if projParam != "" && projParam != "all" {
+				idx, err := strconv.Atoi(projParam)
+				if err != nil || at(c.Data[0], idx) == nil {
+					return bad
+				}
+				hasProj = true
+				pr := at(c.Data[0], idx)
+				instFilter = num(pr["instance"])
+				pidFilter = num(pr["id"])
+			}
+			rows, stats, err := listMemories(c, statusFilter, hasProj, instFilter, pidFilter)
+			if err != nil {
+				return err
+			}
+			reply(w, 200, M{"rows": rows, "stats": stats})
+		case "POST memories/save":
+			m := Memory{
+				ID:          strings.TrimSpace(str(b["id"])),
+				Scope:       strings.TrimSpace(str(b["scope"])),
+				Instance:    num(b["instance"]),
+				ProjectID:   num(b["projectId"]),
+				PathPattern: strings.TrimSpace(str(b["pathPattern"])),
+				Kind:        strings.TrimSpace(str(b["kind"])),
+				Rule:        strings.TrimSpace(str(b["rule"])),
+				Rationale:   strings.TrimSpace(str(b["rationale"])),
+				Status:      strings.TrimSpace(str(b["status"])),
+				Source:      strings.TrimSpace(str(b["source"])),
+			}
+			if m.Scope == "project" && m.ProjectID <= 0 {
+				if projIdx := num(b["projectIndex"]); projIdx >= 0 {
+					if pr := at(c.Data[0], projIdx); pr != nil {
+						m.Instance = num(pr["instance"])
+						m.ProjectID = num(pr["id"])
+					}
+				}
+			}
+			if m.ID == "" && m.Source == "" {
+				m.Source = "manual"
+			}
+			saved, err := saveMemory(m)
+			if err != nil {
+				return err
+			}
+			version.Add(1)
+			reply(w, 200, M{"memory": saved, "stats": getMemoryStats()})
+		case "POST memories/delete":
+			if err := deleteMemory(strings.TrimSpace(str(b["id"]))); err != nil {
+				return err
+			}
+			version.Add(1)
+			reply(w, 200, M{"ok": true, "stats": getMemoryStats()})
+		case "GET memories/export":
+			projParam := strings.TrimSpace(r.URL.Query().Get("project"))
+			hasProj := false
+			instFilter, pidFilter := 0, 0
+			projName := ""
+			if projParam != "" && projParam != "all" {
+				idx, err := strconv.Atoi(projParam)
+				if err != nil || at(c.Data[0], idx) == nil {
+					return bad
+				}
+				hasProj = true
+				pr := at(c.Data[0], idx)
+				instFilter = num(pr["instance"])
+				pidFilter = num(pr["id"])
+				projName = str(pr["name"])
+			}
+			md, err := exportMemoriesMarkdown(c, hasProj, instFilter, pidFilter, projName)
+			if err != nil {
+				return err
+			}
+			reply(w, 200, M{"markdown": md})
 		case "GET mrs":
 			state := strings.TrimSpace(r.URL.Query().Get("state"))
 			if state == "" {
@@ -683,6 +761,13 @@ func api(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 		m := obj(b["object_attributes"])
+		if b["object_kind"] == "note" {
+			pCopy := clone(p)
+			bCopy := clone(b)
+			go handleNoteWebhook(context.Background(), c, pCopy, bCopy)
+			reply(w, 202, M{"status": "accepted"})
+			return nil
+		}
 		if b["object_kind"] == "merge_request" {
 			action := str(m["action"])
 			changes := obj(b["changes"])

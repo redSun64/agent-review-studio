@@ -18,6 +18,58 @@ export interface ResolvedFinding {
   problem: string;
 }
 
+export interface TokenUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  totalTokens?: number;
+  estimatedCost?: number;
+}
+
+export interface RedZoneConfig {
+  enabled: boolean;
+  paths: string[];
+  checkTestDeletion: boolean;
+  escalatePolicy: number;
+}
+
+export interface MemoryAutoApproveConfig {
+  mode: "off" | "maintainers" | "whitelist";
+  users: string[];
+}
+
+export interface MemoryItem {
+  id: string;
+  scope: "project" | "global";
+  instance: number;
+  projectId: number;
+  projectName?: string;
+  pathPattern: string;
+  kind: "suppress" | "arch_rule";
+  rule: string;
+  rationale?: string;
+  source?: string;
+  sourceMrIid?: number;
+  sourceFindingId?: string;
+  sourceComment?: string;
+  createdBy?: string;
+  status: "pending" | "active" | "archived";
+  hitCount: number;
+  lastHitAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MemoryStats {
+  total: number;
+  active: number;
+  pending: number;
+  archived: number;
+  totalHits: number;
+  ignoreCount: number;
+  archRuleCount: number;
+}
+
 export interface ReviewRecord {
   id: string;
   status: string;
@@ -41,6 +93,15 @@ export interface ReviewRecord {
   partial?: boolean;
   specSkipped?: boolean;
   url?: string;
+  interventionLevel?: string;
+  interventionLabel?: string;
+  interventionReason?: string;
+  archSummary?: string[];
+  redZoneHits?: string[];
+  escalated?: boolean;
+  escalateReason?: string;
+  memoryHitIds?: string[];
+  usage?: TokenUsage;
   findings?: Finding[];
   resolved?: ResolvedFinding[];
 }
@@ -55,6 +116,8 @@ export interface Project {
   repos?: string[];
   secret?: string;
   hasSecret?: boolean;
+  redZone?: RedZoneConfig;
+  memoryAutoApprove?: MemoryAutoApproveConfig;
 }
 
 export interface Policy {
@@ -86,6 +149,8 @@ export interface Provider {
   models: string[];
   apiKey?: string;
   hasKey?: boolean;
+  inputPrice?: number;
+  outputPrice?: number;
 }
 
 export interface GitlabHost {
@@ -110,6 +175,7 @@ export interface StudioConfig {
   stamp?: number;
   data: ConfigData;
   reviews: ReviewRecord[];
+  memoryStats?: MemoryStats;
 }
 
 export interface RepoOption {
@@ -206,6 +272,18 @@ export interface DraftData {
   commitSha?: string;
   incremental?: boolean;
   specSkipped?: boolean;
+  redZone?: RedZoneConfig;
+  memoryAutoApprove?: MemoryAutoApproveConfig;
+  inputPrice?: number;
+  outputPrice?: number;
+  interventionLevel?: string;
+  interventionLabel?: string;
+  interventionReason?: string;
+  archSummary?: string[];
+  redZoneHits?: string[];
+  escalated?: boolean;
+  escalateReason?: string;
+  usage?: TokenUsage;
   findings?: Finding[];
   resolved?: ResolvedFinding[];
 }

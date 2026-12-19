@@ -55,6 +55,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Dashboard } from "@/Dashboard";
+import { MemoriesPage } from "@/pages/MemoriesPage";
 import { Progress } from "@/Progress";
 import logo from "@/pi.svg";
 import { Choice, Field, MUTED, CARD_GRID, NAV_ITEMS, NAV_GROUPS } from "@/lib/ui";
@@ -62,6 +63,7 @@ import {
   KIND_DASHBOARD,
   KIND_DETAIL,
   KIND_HOST,
+  KIND_MEMORY,
   KIND_POLICY,
   KIND_PROJECT,
   KIND_PROVIDER,
@@ -808,6 +810,7 @@ function ProviderCard({
 function DashboardView() {
   const {
     reviews,
+    memoryStats,
     dashMerged,
     dashLoading,
     dashRange,
@@ -823,6 +826,7 @@ function DashboardView() {
       )}
       <Dashboard
         reviews={reviews}
+        memoryStats={memoryStats}
         merged={dashMerged}
         loading={dashLoading}
         monitor={(task: MonitorTask | null) => monitor(task)}
@@ -841,6 +845,7 @@ function PageBody() {
   if (page === KIND_RUN) return <MergeRequestsPage />;
   if (page === KIND_HOST) return <HostsPage />;
   if (page === KIND_DETAIL) return <RecordsPage />;
+  if (page === KIND_MEMORY) return <MemoriesPage />;
   return <CatalogPage page={page} />;
 }
 
@@ -850,6 +855,7 @@ export function StudioPage() {
     page,
     jobs,
     projects,
+    memoryStats,
     monitor,
     navigate,
     openDraft,
@@ -901,7 +907,15 @@ export function StudioPage() {
                         className="data-[active=true]:bg-emerald-50 data-[active=true]:text-emerald-900 h-9"
                       >
                         <Icon />
-                        {name}
+                        <span className="flex-1 truncate">{name}</span>
+                        {i === KIND_MEMORY && memoryStats.pending > 0 && (
+                          <Badge
+                            variant="secondary"
+                            className="ml-auto h-5 px-1.5 text-[10px] bg-amber-100 text-amber-900 group-data-[collapsible=icon]:hidden"
+                          >
+                            {memoryStats.pending}
+                          </Badge>
+                        )}
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );
@@ -987,7 +1001,7 @@ export function StudioPage() {
                 </TabsList>
               </Tabs>
             ) : (
-              ![KIND_DETAIL, KIND_RUN].includes(page) && (
+              ![KIND_DETAIL, KIND_RUN, KIND_MEMORY].includes(page) && (
                 <Button onClick={() => openDraft(page)}>
                   {page === KIND_SKILL ? <Upload /> : <Plus />}
                   {PAGE_TITLES[page]}

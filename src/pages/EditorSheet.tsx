@@ -304,6 +304,120 @@ export function EditorSheet() {
             <Switch checked={Boolean(d.on)} onCheckedChange={(v) => updateField("on", v)} />
             启用自动审查
           </Label>
+          <Separator />
+          <Card size="sm" className="bg-muted/30">
+            <CardContent className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium">红区扫描与策略升级（可选）</div>
+                  <p className={MUTED}>
+                    默认关闭。高敏或资金类项目开启后，命中高危路径或删减测试断言时自动标红并可升级强模型。
+                  </p>
+                </div>
+                <Switch
+                  checked={Boolean(d.redZone?.enabled)}
+                  onCheckedChange={(on) =>
+                    updateField("redZone", {
+                      enabled: on,
+                      paths: d.redZone?.paths?.length
+                        ? d.redZone.paths
+                        : ["**/migrations/**", "**/pay/**", "**/auth/**", "go.mod", "package.json", ".gitlab-ci.yml"],
+                      checkTestDeletion: d.redZone?.checkTestDeletion ?? true,
+                      escalatePolicy: d.redZone?.escalatePolicy ?? -1,
+                    })
+                  }
+                />
+              </div>
+              {d.redZone?.enabled && (
+                <>
+                  <Field name="红区路径 Glob（逗号或换行分隔）">
+                    <Input
+                      value={(d.redZone.paths ?? []).join(", ")}
+                      placeholder="**/migrations/**, **/pay/**, **/auth/**"
+                      onChange={(e) =>
+                        updateField("redZone", {
+                          ...d.redZone,
+                          paths: e.target.value
+                            .split(/[,\n]/)
+                            .map((x) => x.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </Field>
+                  <Label>
+                    <Switch
+                      checked={d.redZone.checkTestDeletion !== false}
+                      onCheckedChange={(v) =>
+                        updateField("redZone", { ...d.redZone, checkTestDeletion: v })
+                      }
+                    />
+                    检测测试文件断言/校验删减
+                  </Label>
+                  <Field name="命中红区时自动升级策略">
+                    <Choice
+                      label="红区升级策略"
+                      items={["不升级（仅重点提醒并标红）", ...rules.map((r) => r.name)]}
+                      value={(d.redZone.escalatePolicy ?? -1) >= 0 ? (d.redZone.escalatePolicy ?? -1) + 1 : 0}
+                      change={(v) =>
+                        updateField("redZone", {
+                          ...d.redZone,
+                          escalatePolicy: Number(v) === 0 ? -1 : Number(v) - 1,
+                        })
+                      }
+                    />
+                  </Field>
+                </>
+              )}
+            </CardContent>
+          </Card>
+          <Card size="sm" className="bg-muted/30">
+            <CardContent className="space-y-3">
+              <div>
+                <div className="text-sm font-medium">审查记忆直通权限（MR 评论指令）</div>
+                <p className={MUTED}>
+                  默认所有 MR 评论 /ignore、/remember 进入待审核；可按需配置 Maintainer 或白名单直通生效。
+                </p>
+              </div>
+              <Field name="生效模式">
+                <Choice
+                  label="记忆生效模式"
+                  items={["仅 Studio 管理员审核（默认）", "GitLab Maintainer/Owner 直通生效", "指定用户名白名单直通生效"]}
+                  value={
+                    d.memoryAutoApprove?.mode === "maintainers"
+                      ? 1
+                      : d.memoryAutoApprove?.mode === "whitelist"
+                        ? 2
+                        : 0
+                  }
+                  change={(v) => {
+                    const mode = Number(v) === 1 ? "maintainers" : Number(v) === 2 ? "whitelist" : "off";
+                    updateField("memoryAutoApprove", {
+                      mode,
+                      users: d.memoryAutoApprove?.users ?? [],
+                    });
+                  }}
+                />
+              </Field>
+              {d.memoryAutoApprove?.mode === "whitelist" && (
+                <Field name="白名单 GitLab 用户名（逗号分隔）">
+                  <Input
+                    value={(d.memoryAutoApprove.users ?? []).join(", ")}
+                    placeholder="alice, bob"
+                    onChange={(e) =>
+                      updateField("memoryAutoApprove", {
+                        mode: "whitelist",
+                        users: e.target.value
+                          .split(/[,\n]/)
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                  />
+                </Field>
+              )}
+            </CardContent>
+          </Card>
         </>
       );
     }
@@ -411,7 +525,43 @@ export function EditorSheet() {
             {d.policyName} · {d.model} · {states[d.status ?? ""] ?? d.status}
           </p>
           <code>{d.commitSha}</code>
+          <div className="flex flex-wrap items-center gap-2">
+            {d.interventionLabel && (
+              <Badge variant="secondary">{d.interventionLabel}</Badge>
+            )}
+            {d.escalated && (
+              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900">
+                红区已升级策略
+              </Badge>
+            )}
+            {d.usage?.totalTokens ? (
+              <Badge variant="outline" className="font-mono text-xs">
+                {d.usage.totalTokens.toLocaleString()} tok
+                {d.usage.estimatedCost ? ` · $${d.usage.estimatedCost.toFixed(4)}` : ""}
+              </Badge>
+            ) : null}
+          </div>
           <p>{d.error || d.conclusion || d.stage}</p>
+          {d.interventionReason && (
+            <p className={MUTED}>判定依据：{d.interventionReason}</p>
+          )}
+          {(Boolean(d.archSummary?.length) || Boolean(d.redZoneHits?.length)) && (
+            <Card size="sm" className="bg-muted/35">
+              <CardHeader className="pb-1">
+                <CardTitle className="text-sm">架构与变更地图</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1 text-xs">
+                {d.archSummary?.map((item, idx) => (
+                  <p key={idx}>• {item}</p>
+                ))}
+                {d.redZoneHits?.map((hit, idx) => (
+                  <p key={"rz" + idx} className="text-amber-800">
+                    ⚠️ {hit}
+                  </p>
+                ))}
+              </CardContent>
+            </Card>
+          )}
           {d.specSkipped && <p>无需求依据，已跳过 Spec</p>}
           {d.findings?.map((f) => (
             <Card key={f.id}>
@@ -565,7 +715,35 @@ export function EditorSheet() {
             </Field>
           )}
           {isProvider ? (
-            <ModelPicker draft={active} api={api} update={updateField} />
+            <>
+              <ModelPicker draft={active} api={api} update={updateField} />
+              <div className="grid grid-cols-2 gap-3">
+                <Field name="输入单价 ($/1M tok，选填)">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    placeholder="例如 0.27"
+                    value={d.inputPrice ?? ""}
+                    onChange={(e) =>
+                      updateField("inputPrice", e.target.value ? Number(e.target.value) : 0)
+                    }
+                  />
+                </Field>
+                <Field name="输出单价 ($/1M tok，选填)">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    placeholder="例如 1.10"
+                    value={d.outputPrice ?? ""}
+                    onChange={(e) =>
+                      updateField("outputPrice", e.target.value ? Number(e.target.value) : 0)
+                    }
+                  />
+                </Field>
+              </div>
+            </>
           ) : (
             <p className={MUTED}>
               Webhook 地址和 Secret Token 请在对应项目的配置中查看和设置。

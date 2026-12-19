@@ -25,6 +25,7 @@ import type {
   Draft,
   DraftData,
   GitlabHost,
+  MemoryStats,
   MonitorTask,
   MrRow,
   Policy,
@@ -45,6 +46,8 @@ export interface StudioContextValue {
   providers: Provider[];
   hosts: GitlabHost[];
   reviews: ReviewRecord[];
+  memoryStats: MemoryStats;
+  setMemoryStats: Dispatch<SetStateAction<MemoryStats>>;
 
   busy: boolean;
   error: string;
@@ -127,6 +130,17 @@ export function StudioProvider({
 }) {
   const [config, write] = useState(initial);
   const [reviews, setReviews] = useState<ReviewRecord[]>(initial.reviews ?? []);
+  const [memoryStats, setMemoryStats] = useState<MemoryStats>(
+    initial.memoryStats ?? {
+      total: 0,
+      active: 0,
+      pending: 0,
+      archived: 0,
+      totalHits: 0,
+      ignoreCount: 0,
+      archRuleCount: 0,
+    },
+  );
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [message, notice] = useState("");
@@ -226,12 +240,15 @@ export function StudioProvider({
     async function poll() {
       try {
         if (!document.hidden) {
-          const v = await api<{ reviews: ReviewRecord[]; stamp: number }>(
-            "reviews?since=" + stamp,
-          );
+          const v = await api<{
+            reviews: ReviewRecord[];
+            stamp: number;
+            memoryStats?: MemoryStats;
+          }>("reviews?since=" + stamp);
           if (live && v.reviews) {
             stamp = v.stamp;
             setReviews(v.reviews);
+            if (v.memoryStats) setMemoryStats(v.memoryStats);
           }
         }
       } catch (e) {
@@ -481,6 +498,8 @@ export function StudioProvider({
     providers,
     hosts,
     reviews,
+    memoryStats,
+    setMemoryStats,
     busy,
     error,
     message,

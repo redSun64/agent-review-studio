@@ -150,7 +150,7 @@ func loadJSON(file string, dst any) error {
 var protocols = map[string]string{"OpenAI Completions": "openai-completions", "OpenAI Responses": "openai-responses", "Anthropic Messages": "anthropic-messages"}
 var keyName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
-const builtinCodeReviewVersion = "2.0.0"
+const builtinCodeReviewVersion = "2.1.0"
 
 func loadBuiltinCodeReview() (M, error) {
 	files := M{}
@@ -172,7 +172,7 @@ func loadBuiltinCodeReview() (M, error) {
 		"name":    "code-review",
 		"title":   "AgentReview · Spec & Risk",
 		"version": builtinCodeReviewVersion,
-		"info":    "需求一致性、性能与运行风险双轴审查（跳过代码风格）",
+		"info":    "需求一致性、架构设计与运行风险双轴审查（跳过代码风格）",
 		"source":  "builtin/code-review",
 		"files":   files,
 	}, nil
@@ -190,6 +190,9 @@ func initStore() error {
 	}
 	db.SetMaxOpenConns(1)
 	if _, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS sessions(digest BLOB PRIMARY KEY,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS studio(id INTEGER PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS states(id TEXT PRIMARY KEY,body TEXT NOT NULL); UPDATE tasks SET body=json_set(body,'$.status','failed','$.error','服务重启，请重试') WHERE json_extract(body,'$.status') IN ('queued','running');`); e != nil {
+		return e
+	}
+	if e = initMemorySchema(db); e != nil {
 		return e
 	}
 	builtinSkill, e := loadBuiltinCodeReview()
@@ -458,6 +461,41 @@ func change(b M) (M, error) {
 			if secret != "" {
 				x["secret"] = secret
 			}
+			if rz := obj(v["redZone"]); rz != nil {
+				rzPaths := []any{}
+				for _, item := range arr(rz["paths"]) {
+					if s := strings.TrimSpace(str(item)); s != "" {
+						rzPaths = append(rzPaths, s)
+					}
+				}
+				ep := num(rz["escalatePolicy"])
+				if ep >= 0 && at(d[1], ep) == nil {
+					return nil, errors.New("红区升级策略无效")
+				}
+				x["redZone"] = M{
+					"enabled":           rz["enabled"] == true,
+					"paths":             rzPaths,
+					"checkTestDeletion": rz["checkTestDeletion"] != false,
+					"escalatePolicy":    ep,
+				}
+			} else if old != nil && old["redZone"] != nil {
+				x["redZone"] = old["redZone"]
+			}
+			if ma := obj(v["memoryAutoApprove"]); ma != nil {
+				mode := strings.TrimSpace(str(ma["mode"]))
+				if mode != "off" && mode != "maintainers" && mode != "whitelist" {
+					mode = "off"
+				}
+				users := []any{}
+				for _, item := range arr(ma["users"]) {
+					if s := strings.TrimSpace(str(item)); s != "" {
+						users = append(users, s)
+					}
+				}
+				x["memoryAutoApprove"] = M{"mode": mode, "users": users}
+			} else if old != nil && old["memoryAutoApprove"] != nil {
+				x["memoryAutoApprove"] = old["memoryAutoApprove"]
+			}
 			if i < 0 {
 				d[0] = append(d[0], x)
 			} else {
@@ -567,6 +605,13 @@ func change(b M) (M, error) {
 				raw["apiKey"] = secret
 			}
 			v["raw"] = raw
+			for _, pk := range []string{"inputPrice", "outputPrice"} {
+				if val, ok := v[pk].(float64); ok && val > 0 {
+					v[pk] = val
+				} else {
+					delete(v, pk)
+				}
+			}
 			for _, r := range d[1] {
 				if r["provider"] == name {
 					found := false

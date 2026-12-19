@@ -14,10 +14,47 @@ import (
 )
 
 // Keep a bounded, transient stream for the admin-only progress view.
+type TokenUsage struct {
+	InputTokens     int     `json:"inputTokens"`
+	OutputTokens    int     `json:"outputTokens"`
+	CacheReadTokens int     `json:"cacheReadTokens"`
+	TotalTokens     int     `json:"totalTokens"`
+	ReportedCost    float64 `json:"reportedCost,omitempty"`
+}
+
 type Progress struct {
 	mu     sync.Mutex
 	chunks []M
 	offset int
+	usage  TokenUsage
+}
+
+func (p *Progress) addUsage(in, out, cacheRead, total int, cost float64) {
+	if p == nil {
+		return
+	}
+	if total <= 0 {
+		total = in + out + cacheRead
+	}
+	if in <= 0 && out <= 0 && cacheRead <= 0 && total <= 0 && cost <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.usage.InputTokens += in
+	p.usage.OutputTokens += out
+	p.usage.CacheReadTokens += cacheRead
+	p.usage.TotalTokens += total
+	p.usage.ReportedCost += cost
+}
+
+func (p *Progress) getUsage() TokenUsage {
+	if p == nil {
+		return TokenUsage{}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.usage
 }
 
 func (p *Progress) add(axis, kind, text string) {
@@ -159,6 +196,15 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 			Message               struct {
 				Role, StopReason, ErrorMessage string
 				Content                        []struct{ Type, Text string }
+				Usage                          struct {
+					Input       int `json:"input"`
+					Output      int `json:"output"`
+					CacheRead   int `json:"cacheRead"`
+					TotalTokens int `json:"totalTokens"`
+					Cost        struct {
+						Total float64 `json:"total"`
+					} `json:"cost"`
+				} `json:"usage"`
 			}
 		}
 		if json.Unmarshal(scan.Bytes(), &event) != nil {
@@ -197,6 +243,8 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 			if event.Message.Role != "assistant" {
 				continue
 			}
+			u := event.Message.Usage
+			p.addUsage(u.Input, u.Output, u.CacheRead, u.TotalTokens, u.Cost.Total)
 			var full strings.Builder
 			for _, part := range event.Message.Content {
 				if part.Type == "text" {

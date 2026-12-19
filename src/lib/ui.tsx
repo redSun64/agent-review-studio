@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderGit2, Gitlab, GitPullRequest, History, LayoutDashboard, Layers3, Package, Server, type LucideIcon } from "lucide-react";
+import { Brain, FolderGit2, Gitlab, GitPullRequest, History, LayoutDashboard, Layers3, Package, Server, type LucideIcon } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -25,11 +25,12 @@ export const NAV_ITEMS: [string, LucideIcon][] = [
   ["GitLab 实例", Gitlab],
   ["合并请求", GitPullRequest],
   ["首页", LayoutDashboard],
+  ["审查记忆", Brain],
 ];
 
 /** Sidebar groups listing page indexes for scannability. */
 export const NAV_GROUPS: [string, number[]][] = [
-  ["工作台", [7, 0, 6, 1, 2]],
+  ["工作台", [7, 0, 6, 1, 2, 8]],
   ["资源", [3, 5]],
   ["AI 配置", [4]],
 ];

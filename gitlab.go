@@ -255,7 +255,17 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 	if r["incremental"] == true {
 		meta += " · 增量复审"
 	}
-	fmt.Fprintf(&report, "%s\n## AgentReview Studio · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	headerStatus := str(r["conclusion"])
+	if lvl := strings.TrimSpace(str(r["interventionLabel"])); lvl != "" {
+		headerStatus = lvl + " · " + headerStatus
+	}
+	if r["escalated"] == true {
+		meta += " · 红区升级"
+	}
+	fmt.Fprintf(&report, "%s\n## AgentReview Studio · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, headerStatus, meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	if reason := strings.TrimSpace(str(r["interventionReason"])); reason != "" {
+		fmt.Fprintf(&report, "\n> 判定依据：%s\n", safe(reason))
+	}
 	if r["partial"] == true {
 		if sf, ok := r["skippedFiles"].([]string); ok && len(sf) > 0 {
 			shown := sf
@@ -263,6 +273,35 @@ func (j *Job) comment(ctx context.Context, axes []string) error {
 				shown = shown[:10]
 			}
 			report.WriteString("\n> 未完整审查文件：" + safe(strings.Join(shown, "、")) + "\n")
+		}
+	}
+	archItems := []string{}
+	if list, ok := r["archSummary"].([]string); ok {
+		archItems = list
+	} else {
+		for _, x := range arr(r["archSummary"]) {
+			if s := strings.TrimSpace(str(x)); s != "" {
+				archItems = append(archItems, s)
+			}
+		}
+	}
+	rzHits := []string{}
+	if list, ok := r["redZoneHits"].([]string); ok {
+		rzHits = list
+	} else {
+		for _, x := range arr(r["redZoneHits"]) {
+			if s := strings.TrimSpace(str(x)); s != "" {
+				rzHits = append(rzHits, s)
+			}
+		}
+	}
+	if len(archItems) > 0 || len(rzHits) > 0 {
+		report.WriteString("\n### 架构与变更地图\n")
+		for _, item := range archItems {
+			fmt.Fprintf(&report, "- %s\n", safe(item))
+		}
+		for _, hit := range rzHits {
+			fmt.Fprintf(&report, "- ⚠️ %s\n", safe(hit))
 		}
 	}
 	var allItems []M
@@ -371,7 +410,7 @@ func (j *Job) review(ctx context.Context) error {
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(encode(j.rule)))
 	if !strings.HasPrefix(str(r["triggerReason"]), "manual") && last["commitSha"] == mr["sha"] && last["fingerprint"] == fingerprint && last["partial"] != true {
-		for _, k := range []string{"findings", "conclusion", "fileCount", "skippedCount", "specSkipped", "resolved"} {
+		for _, k := range []string{"findings", "conclusion", "fileCount", "skippedCount", "specSkipped", "resolved", "interventionLevel", "interventionLabel", "interventionReason", "archSummary", "redZoneHits", "escalated", "escalateReason", "usage", "memoryHitIds"} {
 			r[k] = last[k]
 		}
 		r["reused"] = true
@@ -429,13 +468,76 @@ func (j *Job) review(ctx context.Context) error {
 	if e = j.save(); e != nil {
 		return e
 	}
+	changedFiles, _ := diffFilesAndDeletions(diff)
+	rzCfg := parseRedZoneConfig(j.p)
+	redZoneHits := scanRedZone(diff, rzCfg)
+	redZoneSection := ""
+	if len(redZoneHits) > 0 {
+		r["redZoneHits"] = redZoneHits
+		var rzb strings.Builder
+		rzb.WriteString("\n=== 红区高敏变更提醒（请重点核查） ===\n")
+		for _, hit := range redZoneHits {
+			rzb.WriteString("- " + hit + "\n")
+		}
+		redZoneSection = rzb.String()
+		if rzCfg.EscalatePolicy >= 0 && rzCfg.EscalatePolicy != j.policy {
+			if escRule := at(j.c.Data[1], rzCfg.EscalatePolicy); escRule != nil {
+				j.rule = escRule
+				r["escalated"] = true
+				r["escalateReason"] = strings.Join(redZoneHits, "；")
+				r["policyName"] = escRule["name"]
+				r["model"] = escRule["model"]
+				j.live.add("", "stage", fmt.Sprintf("命中红区规则，已自动升级为策略「%s」（%s）", str(escRule["name"]), str(escRule["model"])))
+			}
+		}
+	}
+	matchedMemories, _ := matchMemoriesForFiles(num(j.p["instance"]), num(j.p["id"]), changedFiles, 30)
+	memoriesSection := formatMemoriesForPrompt(matchedMemories)
+	memoryHitIDs := make([]string, 0, len(matchedMemories))
+	for _, m := range matchedMemories {
+		memoryHitIDs = append(memoryHitIDs, m.ID)
+	}
+	if len(memoryHitIDs) > 0 {
+		r["memoryHitIds"] = memoryHitIDs
+		j.live.add("", "stage", fmt.Sprintf("已加载 %d 条团队审查记忆", len(memoryHitIDs)))
+	}
+
 	var old []any
 	if j.rule["follow"] == true {
 		old = arr(last["findings"])
 	}
-	findings, axes, e := j.infer(ctx, dir, workdir, hasGit, diffFromSHA, diffToSHA, info, spec, diff, old)
+	findings, axes, archSummary, e := j.infer(ctx, dir, workdir, hasGit, diffFromSHA, diffToSHA, info, spec, diff, memoriesSection, redZoneSection, old)
 	if e != nil {
 		return e
+	}
+	if len(archSummary) > 0 {
+		r["archSummary"] = archSummary
+	}
+	usage := j.live.getUsage()
+	if usage.TotalTokens > 0 {
+		estCost := usage.ReportedCost
+		if estCost <= 0 {
+			for _, pr := range j.c.Data[4] {
+				if pr["name"] == j.rule["provider"] {
+					inP, _ := pr["inputPrice"].(float64)
+					outP, _ := pr["outputPrice"].(float64)
+					if inP > 0 || outP > 0 {
+						estCost = (float64(usage.InputTokens+usage.CacheReadTokens)*inP + float64(usage.OutputTokens)*outP) / 1_000_000.0
+					}
+					break
+				}
+			}
+		}
+		r["usage"] = M{
+			"inputTokens":     usage.InputTokens,
+			"outputTokens":    usage.OutputTokens,
+			"cacheReadTokens": usage.CacheReadTokens,
+			"totalTokens":     usage.TotalTokens,
+			"estimatedCost":   estCost,
+		}
+	}
+	if len(memoryHitIDs) > 0 {
+		recordMemoryHits(memoryHitIDs)
 	}
 	resolved := []any{}
 	for _, x := range old {
@@ -462,6 +564,10 @@ func (j *Job) review(ctx context.Context) error {
 	default:
 		r["conclusion"] = "未发现问题"
 	}
+	level, label, reason := assessIntervention(findings, r["partial"] == true, num(r["fileCount"]), redZoneHits, detectHighImpactSignals(diff))
+	r["interventionLevel"] = level
+	r["interventionLabel"] = label
+	r["interventionReason"] = reason
 	if test {
 		r["status"] = "success"
 		return nil

@@ -4,7 +4,7 @@
 
 AgentReview Studio is a single Go service that serves the React UI and a subprocess-based agent runtime.
 
-- **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
+- **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`, `memory.go`, `redzone.go`; Pi guard extension `guard.mjs`).
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.tsx`).
 - **Agent**: Pi Coding Agent CLI, invoked once per review; the selected Skill may delegate up to two parallel read-only subagents for substantial changes.
 - **Storage**: SQLite (`data/review.sqlite`) in WAL mode.
@@ -45,7 +45,8 @@ All reviews share one read-only Agent runtime:
 - Syncs selected Skill packs into `<taskDir>/skills/` and loads them natively via `--skill`, preserving repo `AGENTS.md` context discovery. When no worktree is available, `SKILL.md` text is injected into the prompt instead.
 - `guard.mjs` enforces `CR_MAX_TURNS` and `CR_TOKEN_BUDGET` with soft-braking (triggers at `maxTurns` or 85% token budget, allowing grace turns to call `submit_review`; if still unfinished, `pi.go` runs a single no-tools wrap-up pass over collected notes so exploration work is never wasted).
 - Every MR in a Git worktree receives a compact churn-sorted changed-file manifest and inspects diffs, commit history, and pre-change file versions on demand via the read-only Git tools (available to both the parent agent and `subagent` children).
-- Policy profiles control model, Skill packs, turn limits, thinking level, CI gate, and follow-up behavior. The default `轻量审查` profile uses 6 turns / thinking `off`; `深度审查` uses 20 turns / thinking `low`. Both use the same engine; the built-in curated `code-review` Skill configures the two-axis review method (Spec Alignment + Runtime Risk, Performance & Blast Radius, Security), while teams can import and select their own Skills.
+- Policy profiles control model, Skill packs, turn limits, thinking level, CI gate, and follow-up behavior. The default `轻量审查` profile uses 6 turns / thinking `off`; `深度审查` uses 20 turns / thinking `low`. Both use the same engine; the built-in curated `code-review` Skill configures the two-axis review method (Architecture/Spec Alignment + Runtime Risk, Performance & Blast Radius, Security), while teams can import and select their own Skills.
+- Before inference, `redzone.go` scans the diff for optional per-project sensitive path globs and deleted test assertions; hits are injected into the prompt, force the human-intervention tier to `high`, and may escalate the job to a configured stronger policy. Active review memories matching changed files are also injected as high-priority team constraints and their hit counters are incremented after a successful inference.
 
 ## Diff Collection and Incremental Re-review
 
@@ -63,9 +64,9 @@ Reviews store the last `commitSha`, `baseSha`, `findings` and conclusion per MR 
 
 - Temporary `models.json` per run is generated from the stored Provider configuration (`baseUrl`, `api`, `apiKey`, selected model metadata).
 - Pi runs with `--mode json`; `progress.go` parses `turn_start`, `message_update` (`thinking_delta`, `text_delta`), `tool_execution_start/end`, and `message_end` events. Model errors (`stopReason=error/aborted/length`) are propagated to the task error.
-- Output is collected through the `submit_review` tool registered by `guard.mjs` (Tool-as-Output): the model submits `{ findings, resolved }` as structured tool arguments, `guard.mjs` validates priority/required fields and writes `<taskDir>/result.json`, and Go reads that file directly instead of parsing assistant message prose. Soft-braking blocks all exploration tools except `submit_review`.
+- Output is collected through the `submit_review` tool registered by `guard.mjs` (Tool-as-Output): the model submits `{ findings, resolved, arch_summary }` as structured tool arguments, `guard.mjs` validates priority/required fields and writes `<taskDir>/result.json`, and Go reads that file directly instead of parsing assistant message prose. Soft-braking blocks all exploration tools except `submit_review`. `collectPi()` also accumulates token usage and reported cost from Pi `message_end` events; the service derives estimated cost from provider input/output prices when available.
 - `parse()` consumes the `submit_review` result (and remains tolerant as a fallback), normalizes IDs (quotes/brackets/#/whitespace), assigns fresh IDs to unknown/duplicate new findings, ignores duplicate resolved IDs, and conservatively retains omitted old findings.
-- Each `findings` item has `priority` (P0–P3), optional `category` (`需求一致性` / `性能风险` / `逻辑缺陷` / `影响面风险` / `安全`), `axis`, `location`, Chinese `problem`, `fix`, `id`.
+- Each `findings` item has `priority` (P0–P3), optional `category` (`架构设计` / `需求一致性` / `性能风险` / `逻辑缺陷` / `影响面风险` / `安全`), `axis`, `location`, Chinese `problem`, `fix`, `id`. After inference, `assessIntervention()` computes a deterministic `high`/`medium`/`low` human-intervention tier and reason from finding severities, partial-review state, red-zone hits, file count, and dependency-manifest changes; the tier, reason, architecture summary, red-zone hits, and usage are stored on the task record and rendered in the MR comment and Studio detail drawer.
 
 ## Skill Injection
 
@@ -88,9 +89,10 @@ Skill packages are stored in SQLite (`config.Data[3]`). During inference, select
 
 `data/review.sqlite` tables:
 
-- `studio`: single JSON config document (revisioned): projects, policies, skills, providers, GitLab instances, options.
-- `tasks`: review/task records keyed by ID.
+- `studio`: single JSON config document (revisioned): projects (including optional red-zone and memory auto-approve settings), policies, skills, providers (including optional input/output token prices), GitLab instances, options.
+- `tasks`: review/task records keyed by ID, including intervention tier/reason, architecture summary, red-zone hits, usage/cost, and memory hit IDs.
 - `states`: per-MR/policy review baseline (last findings, commit SHA, base SHA, fingerprint).
+- `memories`: review memories (`suppress` / `arch_rule`) with scope, project, path glob, rule/rationale, source (manual or MR comment), status (`pending` / `active` / `archived`), hit count, and timestamps; indexed by `(status, scope, instance, project_id)`. MR webhook `note` events are parsed asynchronously for `/ignore` and `/remember`, distilled via the project's model, deduplicated, optionally auto-approved by project role/username whitelist, and replied to on the MR.
 - `sessions`: admin session digests with expiry.
 
 Key Studio endpoints:
@@ -99,6 +101,7 @@ Key Studio endpoints:
 - `POST /api/studio/run`, `POST /api/studio/stop`
 - `POST /api/studio/test`, `POST /api/studio/models/discover`, `POST /api/studio/models/delete`
 - `POST /api/studio/save`
+- `GET /api/studio/memories`, `POST /api/studio/memories/save`, `POST /api/studio/memories/delete`, `GET /api/studio/memories/export`
 - `GET /api/studio/mrs?project=all&state=opened|merged&search=...`
 - `GET /api/studio/repos`
 

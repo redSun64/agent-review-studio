@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MUTED } from "@/lib/ui";
 import { DAY_MS, formatDateTime, formatDuration } from "@/lib/format";
-import type { MonitorTask, MrRow, ReviewRecord } from "@/types";
+import type { MemoryStats, MonitorTask, MrRow, ReviewRecord } from "@/types";
 
 /** P0-P3 presentation metadata shared by charts and risk badges. */
 const PRIORITY_META = [
@@ -38,6 +38,9 @@ type Analytics = {
   resolvedCount: number;
   highCount: number;
   avgDuration: number;
+  totalTokens: number;
+  avgCost: number;
+  pricedCount: number;
   projects: ProjectStat[];
   maxMr: number;
   buckets: Bucket[];
@@ -117,6 +120,17 @@ function buildAnalytics(reviews: ReviewRecord[], range: string): Analytics {
   const avgDuration = durations.length
     ? durations.reduce((a, b) => a + b, 0) / durations.length
     : 0;
+  let totalTokens = 0;
+  let totalCost = 0;
+  let pricedCount = 0;
+  for (const r of done) {
+    if (r.usage?.totalTokens) totalTokens += r.usage.totalTokens;
+    if (r.usage?.estimatedCost && r.usage.estimatedCost > 0) {
+      totalCost += r.usage.estimatedCost;
+      pricedCount++;
+    }
+  }
+  const avgCost = pricedCount > 0 ? totalCost / pricedCount : 0;
 
   const projects = buildProjectStats(done, findings);
 
@@ -183,6 +197,9 @@ function buildAnalytics(reviews: ReviewRecord[], range: string): Analytics {
     resolvedCount,
     highCount,
     avgDuration,
+    totalTokens,
+    avgCost,
+    pricedCount,
     projects,
     maxMr: Math.max(1, ...projects.map((p) => p.mrCount)),
     buckets,
@@ -354,6 +371,7 @@ function DonutChart({ counts }: { counts: PriorityCounts }) {
 
 export function Dashboard({
   reviews,
+  memoryStats,
   merged,
   loading,
   monitor,
@@ -362,6 +380,7 @@ export function Dashboard({
   onOpenRecord,
 }: {
   reviews: ReviewRecord[];
+  memoryStats?: MemoryStats;
   merged: MrRow[];
   loading: boolean;
   monitor: (task: MonitorTask | null) => void;
@@ -415,11 +434,21 @@ export function Dashboard({
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-6">
         {stat("已审查 MR", a.latest.length, `完成 ${a.done.length} 次审查`)}
         {stat("累计发现问题", a.totalFound, `其中 P0/P1 高危 ${a.highCount} 项`)}
         {stat("问题解决率", rate + "%", `已解决 ${a.resolvedCount} · 待处理 ${a.openCount}`)}
         {stat("高危问题", a.highCount, "P0 灾难与 P1 严重问题")}
+        {stat(
+          "单次平均成本",
+          a.pricedCount > 0 ? `$${a.avgCost.toFixed(4)}` : a.totalTokens > 0 ? `${Math.round(a.totalTokens / Math.max(1, a.done.length)).toLocaleString()} tok` : "—",
+          a.totalTokens > 0 ? `累计 ${(a.totalTokens / 1000).toFixed(1)}k Token` : "在 Provider 填写单价后自动估算",
+        )}
+        {stat(
+          "团队审查记忆",
+          memoryStats?.active ?? 0,
+          `累计命中 ${memoryStats?.totalHits ?? 0} 次 · 误报抑制 ${memoryStats?.ignoreCount ?? 0} · 待审核 ${memoryStats?.pending ?? 0}`,
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.45fr_1fr]">
