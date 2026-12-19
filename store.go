@@ -150,6 +150,34 @@ func loadJSON(file string, dst any) error {
 var protocols = map[string]string{"OpenAI Completions": "openai-completions", "OpenAI Responses": "openai-responses", "Anthropic Messages": "anthropic-messages"}
 var keyName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
+const builtinCodeReviewVersion = "2.0.0"
+
+func loadBuiltinCodeReview() (M, error) {
+	files := M{}
+	e := fs.WalkDir(builtins, "builtin/code-review", func(f string, entry fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		data, e := builtins.ReadFile(f)
+		files[strings.TrimPrefix(f, "builtin/code-review/")] = string(data)
+		return e
+	})
+	if e != nil {
+		return nil, e
+	}
+	return M{
+		"name":    "code-review",
+		"title":   "Pi Review · Spec & Risk",
+		"version": builtinCodeReviewVersion,
+		"info":    "需求一致性、性能与运行风险双轴审查（跳过代码风格）",
+		"source":  "builtin/code-review",
+		"files":   files,
+	}, nil
+}
+
 func initStore() error {
 	dir := env("DATA_DIR", "data")
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -164,10 +192,24 @@ func initStore() error {
 	if _, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS sessions(digest BLOB PRIMARY KEY,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS studio(id INTEGER PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS states(id TEXT PRIMARY KEY,body TEXT NOT NULL); UPDATE tasks SET body=json_set(body,'$.status','failed','$.error','服务重启，请重试') WHERE json_extract(body,'$.status') IN ('queued','running');`); e != nil {
 		return e
 	}
+	builtinSkill, e := loadBuiltinCodeReview()
+	if e != nil {
+		return e
+	}
 	var b []byte
 	e = db.QueryRow("SELECT body FROM studio WHERE id=1").Scan(&b)
 	if e == nil {
-		return json.Unmarshal(b, &config)
+		if e = json.Unmarshal(b, &config); e != nil {
+			return e
+		}
+		for i, s := range config.Data[3] {
+			if str(s["name"]) == "code-review" && str(s["version"]) != builtinCodeReviewVersion {
+				config.Data[3][i] = builtinSkill
+				_, e = commitConfig(config)
+				return e
+			}
+		}
+		return nil
 	}
 	if e != sql.ErrNoRows {
 		return e
@@ -190,22 +232,7 @@ func initStore() error {
 	if str(opts["gitlabUrl"]) != "" {
 		d[5] = append(d[5], M{"name": "GitLab", "url": strings.TrimRight(str(opts["gitlabUrl"]), "/"), "token": opts["gitlabToken"], "secret": opts["webhookSecret"]})
 	}
-	files := M{}
-	e = fs.WalkDir(builtins, "builtin/code-review", func(f string, entry fs.DirEntry, e error) error {
-		if e != nil {
-			return e
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		data, e := builtins.ReadFile(f)
-		files[strings.TrimPrefix(f, "builtin/code-review/")] = string(data)
-		return e
-	})
-	if e != nil {
-		return e
-	}
-	d[3] = append(d[3], M{"name": "code-review", "title": "Matt Pocock · Code Review", "version": "61703f8", "info": "仓库规范与需求一致性双轴审查", "source": "https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering/code-review", "files": files})
+	d[3] = append(d[3], builtinSkill)
 	for _, a := range arr(legacy["extraSkills"]) {
 		x := obj(a)
 		d[3] = append(d[3], M{"name": x["id"], "title": x["name"], "version": "legacy", "info": x["description"], "files": M{"SKILL.md": x["content"]}})

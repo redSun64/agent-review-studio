@@ -405,8 +405,9 @@ func (j *Job) collectContextFromWorktree(ctx context.Context, mr M, workDir stri
 		fmt.Fprintf(&messages, "%s %s\n", clip(str(c["id"]), 8), c["title"])
 	}
 	desc := strings.TrimSpace(str(mr["description"]))
-	refs := desc + "\n" + messages.String()
-	spec := desc
+	title := strings.TrimSpace(str(mr["title"]))
+	refs := title + "\n" + desc + "\n" + messages.String()
+	spec := strings.TrimSpace(title + "\n\n" + desc)
 	for _, match := range issues.FindAllStringSubmatch(refs, 2) {
 		var issue M
 		if gl(ctx, j.h, fmt.Sprintf("/projects/%d/issues/%s", num(j.p["id"]), match[1]), "GET", nil, &issue) == nil {
