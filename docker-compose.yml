@@ -1,5 +1,5 @@
 services:
-  agentreview-studio:
+  agent-review-studio:
     build: .
     init: true
     restart: unless-stopped
