@@ -441,9 +441,11 @@ export function Dashboard({
     );
   const stat = (label, value, sub) => (
     <Card size="sm" key={label}>
-      <CardHeader className="pb-2">
+      <CardHeader className="pb-1">
         <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-3xl tabular-nums">{value}</CardTitle>
+        <div className="text-3xl font-semibold tracking-tight font-mono tabular-nums pt-1">
+          {value}
+        </div>
       </CardHeader>
       <CardContent>
         <p className={muted}>{sub}</p>

@@ -1964,7 +1964,7 @@ function Studio({ initial, logout }) {
   return (
     <SidebarProvider style={{ "--sidebar-width": "14rem" }}>
       <Sidebar collapsible="icon">
-        <SidebarHeader className="px-4 py-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:py-3">
+        <SidebarHeader className="h-14 border-b justify-center px-4 group-data-[collapsible=icon]:px-2">
           <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight group-data-[collapsible=icon]:justify-center">
             <img alt="AgentReview" className="size-8 shrink-0 rounded-lg" src={logo} />
             <div className="min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
@@ -2018,15 +2018,60 @@ function Studio({ initial, logout }) {
           </div>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <div className="flex items-center gap-3 border-b px-5 h-14">
-          <SidebarTrigger className="text-foreground border border-border/60 bg-background shadow-xs shrink-0" />
-          <Separator orientation="vertical" className="max-h-4" />
-          <span className={muted}>AgentReview</span>
-          <ChevronRight className="size-3" />
-          {nav[page][0]}
+      <SidebarInset className="bg-muted/25">
+        <div className="flex items-center justify-between gap-3 border-b bg-background px-5 h-14">
+          <div className="flex items-center gap-3 min-w-0">
+            <SidebarTrigger className="text-foreground border border-border/60 bg-background shadow-xs shrink-0" />
+            <Separator orientation="vertical" className="max-h-4" />
+            <span className={muted}>AgentReview</span>
+            <ChevronRight className="size-3" />
+            <span className="truncate">{nav[page][0]}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {jobs.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70 gap-1.5"
+                onClick={() => {
+                  const j = jobs[0];
+                  monitor({
+                    ...j,
+                    name: ps[j.project]?.name || "",
+                    rule: j.rule?.name || "",
+                    model: j.rule?.model || "",
+                  });
+                }}
+              >
+                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {jobs.length} 个审查中
+              </Button>
+            )}
+            {ps.length > 0 && (
+              <Button
+                size="sm"
+                className="h-8 text-xs"
+                onClick={() => {
+                  const pi = mrProject >= 0 && mrProject < ps.length ? mrProject : 0;
+                  edit({
+                    kind: 6,
+                    index: -1,
+                    data: {
+                      project: pi,
+                      policy: ps[pi]?.policy ?? 0,
+                      iid: "",
+                      mergedTest: false,
+                    },
+                  });
+                  notice("");
+                }}
+              >
+                发起 MR 审查
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="w-full max-w-7xl mx-auto px-5 md:px-9 pt-9 pb-28 space-y-6">
+        <div className="w-full max-w-[1440px] mx-auto px-5 md:px-9 pt-8 pb-28 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">
