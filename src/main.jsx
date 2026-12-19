@@ -3,6 +3,7 @@ import { Dashboard } from "./Dashboard";
 import logo from "./pi.svg";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   GitPullRequest,
   Gitlab,
@@ -2147,4 +2148,8 @@ function Studio({ initial, logout }) {
     </SidebarProvider>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <TooltipProvider>
+    <App />
+  </TooltipProvider>,
+);
