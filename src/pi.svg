@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
-  <path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
-  <path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/>
-  <path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#059669"/>
+  <circle cx="20" cy="18" r="5" stroke="#FFFFFF" stroke-width="4.2"/>
+  <circle cx="20" cy="46" r="5" stroke="#FFFFFF" stroke-width="4.2"/>
+  <path d="M20 23V41" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M25 18.5C33.5 18.5 37.5 22.8 37.5 29.5" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+  <circle cx="41" cy="38" r="9.5" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="4.2"/>
+  <path d="M48 45L53.5 50.5" stroke="#FFFFFF" stroke-width="4.6" stroke-linecap="round"/>
+  <path d="M45 14L46.4 17.6L50 19L46.4 20.4L45 24L43.6 20.4L40 19L43.6 17.6L45 14Z" fill="#A7F3D0"/>
 </svg>

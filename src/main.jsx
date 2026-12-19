@@ -114,7 +114,7 @@ const desc = [
   "组合模型、探索轮数与 Skill 包，统一在只读 Git 工作区中完成审查并以简体中文输出问题、影响与修复建议。",
   "查看同一 MR 在多次提交后的问题变化。",
   "管理包含 SKILL.md 和参考文件的版本化规则包。",
-  "在 Pi Coding Agent 中统一配置模型来源和可用模型。",
+  "在 AgentReview 中统一配置模型来源和可用模型。",
   "每个实例只需授权一次，可批量接入多个仓库。",
   "按项目查看未合并与已合并的 MR，可直接查看审查结果、发起审查或重跑。",
   "展示审查成果、AI 发现的问题统计和最近合并的 MR。",
@@ -241,8 +241,8 @@ function App() {
         <Card>
           <CardHeader>
             <CardTitle className={line}>
-              <img alt="Pi" className="size-9" src={logo} />
-              pi agent CR
+              <img alt="AgentReview" className="size-9 rounded-lg" src={logo} />
+              AgentReview
             </CardTitle>
             <CardDescription>超级管理员登录</CardDescription>
           </CardHeader>
@@ -1962,11 +1962,14 @@ function Studio({ initial, logout }) {
             (kind >= 4 && !d.url));
   return (
     <SidebarProvider style={{ "--sidebar-width": "14rem" }}>
-      <Sidebar>
-        <SidebarHeader className="px-5 py-6">
-          <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <img alt="Pi" className="size-10 shrink-0" src={logo} />
-            <span className="text-sm whitespace-nowrap">pi agent CR</span>
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="px-4 py-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:py-3">
+          <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight group-data-[collapsible=icon]:justify-center">
+            <img alt="AgentReview" className="size-8 shrink-0 rounded-lg" src={logo} />
+            <div className="min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
+              <div className="text-sm font-semibold whitespace-nowrap">AgentReview</div>
+              <div className="text-[11px] font-normal text-muted-foreground whitespace-nowrap">AI 代码审查工作台</div>
+            </div>
           </div>
         </SidebarHeader>
         <SidebarContent>
@@ -1984,6 +1987,7 @@ function Studio({ initial, logout }) {
                     <SidebarMenuItem key={i}>
                       <SidebarMenuButton
                         isActive={page === i}
+                        tooltip={name}
                         onClick={() => navigate(i)}
                         className="data-[active=true]:bg-emerald-50 data-[active=true]:text-emerald-900 h-9"
                       >
@@ -1997,10 +2001,11 @@ function Studio({ initial, logout }) {
             </SidebarGroup>
           ))}
         </SidebarContent>
-        <SidebarFooter className="p-5">
+        <SidebarFooter className="p-5 group-data-[collapsible=icon]:p-2 group-data-[collapsible=icon]:items-center">
           <div className={line}>
-            <ShieldCheck className="size-4" />
-            超级管理员{" "}
+            <ShieldCheck className="size-4 shrink-0 text-emerald-700" />
+            <span className="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
+              超级管理员{" "}
             <Button
               size="sm"
               variant="ghost"
@@ -2008,6 +2013,7 @@ function Studio({ initial, logout }) {
             >
               退出
             </Button>
+            </span>
           </div>
         </SidebarFooter>
       </Sidebar>
@@ -2015,7 +2021,7 @@ function Studio({ initial, logout }) {
         <div className="flex items-center gap-3 border-b px-5 h-14">
           <SidebarTrigger className="text-foreground border border-border/60 bg-background shadow-xs shrink-0" />
           <Separator orientation="vertical" className="max-h-4" />
-          <span className={muted}>Pi Coding Agent</span>
+          <span className={muted}>AgentReview</span>
           <ChevronRight className="size-3" />
           {nav[page][0]}
         </div>
