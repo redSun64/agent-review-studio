@@ -70,13 +70,12 @@ export interface MemoryStats {
   archRuleCount: number;
 }
 
+export type GradingHighLevel = "p0" | "p1" | "critical_p2" | "p2";
+export type GradingMediumLevel = "off" | "p2" | "p2_change" | "p3_change";
+
 export interface GradingConfig {
-  highP0: number;
-  highP1: number;
-  highCriticalP2: number;
-  mediumP2: number;
-  mediumP3: number;
-  largeFiles: number;
+  highLevel: GradingHighLevel;
+  mediumLevel: GradingMediumLevel;
 }
 
 export interface ReviewRecord {

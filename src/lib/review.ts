@@ -1,14 +1,24 @@
-import type { Policy } from "@/types";
+import type { GradingConfig, GradingHighLevel, GradingMediumLevel, Policy } from "@/types";
 
-/** Default thresholds for deterministic human-intervention grading (0 disables a rule). */
-export const DEFAULT_GRADING = {
-  highP0: 1,
-  highP1: 1,
-  highCriticalP2: 2,
-  mediumP2: 3,
-  mediumP3: 3,
-  largeFiles: 15,
-} as const;
+/** Default rules for deterministic human-intervention grading. */
+export const DEFAULT_GRADING: GradingConfig = {
+  highLevel: "p1",
+  mediumLevel: "p2_change",
+};
+
+export const GRADING_HIGH_OPTIONS: { value: GradingHighLevel; label: string }[] = [
+  { value: "p0", label: "仅 P0" },
+  { value: "p1", label: "P0 和 P1" },
+  { value: "critical_p2", label: "P0、P1 及安全/架构 P2" },
+  { value: "p2", label: "P0、P1 和全部 P2" },
+];
+
+export const GRADING_MEDIUM_OPTIONS: { value: GradingMediumLevel; label: string }[] = [
+  { value: "off", label: "关闭（仅保留人工把关 / 常规放行）" },
+  { value: "p2", label: "存在未升红 P1 / P2" },
+  { value: "p2_change", label: "P1/P2、大改动或依赖变更" },
+  { value: "p3_change", label: "P1/P2、多项 P3 或大改动/依赖变更" },
+];
 
 /** Mirror the backend's maxTurns/thinking defaults for policy summaries. */
 export function policyTurns(
