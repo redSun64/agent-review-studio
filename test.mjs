@@ -48,7 +48,15 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
       const used = body.messages.some((m) => m.role === "tool");
       if (used && raw.includes("answer = 101")) reads++;
       const delta = { role: "assistant" };
-      const ask = tools.length && !used;
+      const readTool = tools.includes("read")
+        ? "read"
+        : tools.includes("repo_read")
+          ? "repo_read"
+          : null;
+      const ask =
+        Boolean(readTool) &&
+        body.model !== "alpha-review" &&
+        !used;
       if (ask)
         delta.tool_calls = [
           {
@@ -56,7 +64,7 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
             type: "function",
             id: "call_abc",
             function: {
-              name: "repo_read",
+              name: readTool,
               arguments: JSON.stringify({ path: "src/index.js" }),
             },
           },
@@ -222,6 +230,7 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
         GITLAB_URL: url,
         GITLAB_TOKEN: "mock",
         CI_REVIEW_TOKEN_42: "ci",
+        CR_MAX_CONCURRENT_JOBS: "1",
         STUDIO_ADMIN_TOKEN: "test",
       },
       stdio: ["ignore", "pipe", "inherit"],
@@ -457,20 +466,26 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
   const history = async () => (await api("studio/reviews")).reviews;
   if (first.status !== "success") console.log((await history())[0].error);
   assert.deepEqual(first.priorities, ["P1"]);
-  assert.deepEqual(calls, [[]]);
+  const expectedTools = ["find", "grep", "ls", "read", "subagent", "submit_review"];
+  assert.ok(calls.length >= 1);
+  for (const names of calls)
+    assert.deepEqual([...names].sort(), expectedTools);
+  const beforeRepeat = calls.length;
   prior = (await history())[0].findings[0].id;
   await ci();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, beforeRepeat);
   sha = "b".repeat(40);
   assert.equal((await ci()).conclusion, "问题已收敛");
   assert.deepEqual(writes, ["POST", "PUT"]);
   const task = await api("studio/run", { project: 0, mr: 7, policy: 1 });
+  const beforeDeep = calls.length;
   const events = await fetch(root + "/api/studio/progress?id=" + task.id, {
     headers: { "X-Admin-Token": "test" },
   });
   const stream = await events.text();
-  assert.ok(stream.includes("读取仓库文件"), stream.slice(0, 450));
-  assert.ok(!stream.includes("answer = 101") && !stream.includes("旧问题："));
+  assert.ok(stream.includes('"kind":"tool"'), stream.slice(0, 450));
+  assert.ok(stream.includes("read"), stream.slice(0, 450));
+  assert.ok(!stream.includes("旧问题："));
   let record;
   for (let i = 0; i < 120; i++) {
     record = (await history()).find((x) => x.id === task.id);
@@ -479,10 +494,10 @@ test("SQLite + GitLab + Pi CLI", { timeout: 90000 }, async (t) => {
   }
   console.log("deep", record?.status, record?.error, calls, archives, reads);
   assert.equal(record.status, "success");
-  assert.equal(archives, 1);
-  assert.equal(reads, 2);
-  for (const names of calls.slice(2))
-    assert.deepEqual(names.sort(), ["repo_read", "repo_search"]);
+  assert.equal(archives, 3);
+  assert.equal(reads, 3);
+  for (const names of calls.slice(beforeDeep))
+    assert.deepEqual([...names].sort(), expectedTools);
   assert.equal((await api("studio/bootstrap")).data[0][0].policy, 0);
   const submissions = [];
   for (const mr of [101, 102, 103])

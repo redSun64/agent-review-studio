@@ -1,6 +1,5 @@
 "use client"
 
-import { msg } from "@/lib/i18n";
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { Dialog as SheetPrimitive } from "radix-ui"
@@ -78,7 +77,7 @@ function SheetContent({
             >
               <XIcon
               />
-              <span className="sr-only">{msg("关闭")}</span>
+              <span className="sr-only">关闭</span>
             </Button>
           </SheetPrimitive.Close>
         )}

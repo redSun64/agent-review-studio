@@ -170,7 +170,7 @@ func loadBuiltinCodeReview() (M, error) {
 	}
 	return M{
 		"name":    "code-review",
-		"title":   "Pi Review · Spec & Risk",
+		"title":   "AgentReview · Spec & Risk",
 		"version": builtinCodeReviewVersion,
 		"info":    "需求一致性、性能与运行风险双轴审查（跳过代码风格）",
 		"source":  "builtin/code-review",
@@ -203,7 +203,7 @@ func initStore() error {
 			return e
 		}
 		for i, s := range config.Data[3] {
-			if str(s["name"]) == "code-review" && str(s["version"]) != builtinCodeReviewVersion {
+			if str(s["name"]) == "code-review" && (str(s["version"]) != builtinCodeReviewVersion || str(s["title"]) != str(builtinSkill["title"])) {
 				config.Data[3][i] = builtinSkill
 				_, e = commitConfig(config)
 				return e

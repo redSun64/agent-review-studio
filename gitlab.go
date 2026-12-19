@@ -234,62 +234,6 @@ func clip(s string, n int) string {
 	}
 	return strings.ToValidUTF8(s[:n], "")
 }
-func (j *Job) prepare(ctx context.Context, mr M, target string) (string, string, error) {
-	id := num(mr["source_project_id"])
-	if id < 1 {
-		id = num(j.p["id"])
-	}
-	var buf []byte
-	var commits []M
-	if e := gl(ctx, j.h, fmt.Sprintf("/projects/%d/repository/archive.zip?include_lfs_blobs=false&sha=%s", id, mr["sha"]), "GET", nil, &buf); e != nil {
-		return "", "", e
-	}
-	files, e := unzip(buf, false)
-	if e != nil {
-		return "", "", e
-	}
-	var standards []string
-	for f := range files {
-		if j.ignored(f) {
-			delete(files, f)
-			continue
-		}
-		switch path.Base(f) {
-		case "CODING_STANDARDS.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "STYLEGUIDE.md":
-			standards = append(standards, f)
-		}
-	}
-	if len(files) == 0 {
-		return "", "", errors.New("快照中无可读文件")
-	}
-	if e = os.WriteFile(target, encode(files), 0600); e != nil {
-		return "", "", e
-	}
-	if e = gl(ctx, j.h, j.base+"/commits?per_page=100", "GET", nil, &commits); e != nil {
-		return "", "", e
-	}
-	var messages strings.Builder
-	for _, c := range commits {
-		fmt.Fprintf(&messages, "%s %s\n", clip(str(c["id"]), 8), c["title"])
-	}
-	desc := strings.TrimSpace(str(mr["description"]))
-	title := strings.TrimSpace(str(mr["title"]))
-	refs := title + "\n" + desc + "\n" + messages.String()
-	spec := strings.TrimSpace(title + "\n\n" + desc)
-	for _, match := range issues.FindAllStringSubmatch(refs, 2) {
-		var issue M
-		if gl(ctx, j.h, fmt.Sprintf("/projects/%d/issues/%s", num(j.p["id"]), match[1]), "GET", nil, &issue) == nil {
-			spec += "\n" + match[0] + " " + str(issue["title"]) + "\n" + str(issue["description"])
-		}
-	}
-	for _, name := range append(docs.FindAllString(refs, 2), "specs/"+str(mr["source_branch"])+".md", "docs/"+str(mr["source_branch"])+".md") {
-		if v := str(files[name]); v != "" {
-			spec += "\n" + v
-		}
-	}
-	slices.Sort(standards)
-	return fmt.Sprintf("基准 %s..%s\n提交 %s\n规范文件 %s", str(obj(mr["diff_refs"])["base_sha"]), mr["sha"], clip(messages.String(), 4000), clip(strings.Join(standards, ", "), 1800)), clip(spec, 12000), nil
-}
 func safe(v any) string {
 	return "\u200b" + strings.NewReplacer("\r", " ", "\n", " ", "@", "＠", "<", "＜", ">", "＞", "`", "'").Replace(str(v))
 }
@@ -304,13 +248,14 @@ func commentText(v any, limit int) string {
 
 func (j *Job) comment(ctx context.Context, axes []string) error {
 	r := j.record
+	// Legacy marker kept so existing GitLab summary notes keep updating in place.
 	marker := fmt.Sprintf("<!-- pi-agent-cr:%d -->", j.policy)
 	var report strings.Builder
 	meta := safe(r["policyName"])
 	if r["incremental"] == true {
 		meta += " · 增量复审"
 	}
-	fmt.Fprintf(&report, "%s\n## pi agent CR · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
+	fmt.Fprintf(&report, "%s\n## AgentReview · %s\n%s · `%s` · %v 个文件，跳过 %v 个\n", marker, r["conclusion"], meta, clip(str(r["commitSha"]), 10), r["fileCount"], r["skippedCount"])
 	if r["partial"] == true {
 		if sf, ok := r["skippedFiles"].([]string); ok && len(sf) > 0 {
 			shown := sf
@@ -449,7 +394,7 @@ func (j *Job) review(ctx context.Context) error {
 			return e
 		}
 	}
-	dir, e := os.MkdirTemp("", "pi-cr-")
+	dir, e := os.MkdirTemp("", "agentreview-")
 	if e != nil {
 		return e
 	}

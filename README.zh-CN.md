@@ -1,4 +1,4 @@
-# Pi Review Studio
+# AgentReview
 
 基于 [Pi Coding Agent](https://github.com/earendil-works/pi) 的自托管 GitLab MR 审查工作台。
 
@@ -77,6 +77,7 @@ docker compose up -d --build
 ```bash
 npm install -g @earendil-works/pi-coding-agent@1.10.0
 npm ci
+npm run typecheck
 npm run build
 go test ./...
 go run .

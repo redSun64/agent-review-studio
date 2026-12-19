@@ -1,8 +1,8 @@
-# Pi Review Studio
+# AgentReview
 
 Self-hosted GitLab merge-request review workbench powered by [Pi Coding Agent](https://github.com/earendil-works/pi).
 
-Pi Review Studio receives GitLab merge-request events, runs AI code reviews, follows up previously reported issues across new commits, streams the agent's thinking and tool activity live, and publishes a single maintained summary comment on each MR.
+AgentReview receives GitLab merge-request events, runs AI code reviews, follows up previously reported issues across new commits, streams the agent's thinking and tool activity live, and publishes a single maintained summary comment on each MR.
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
@@ -75,6 +75,7 @@ Prerequisites: Go 1.25.3+, Node.js 24, npm.
 ```bash
 npm install -g @earendil-works/pi-coding-agent@1.10.0
 npm ci
+npm run typecheck
 npm run build
 go test ./...
 go run .

@@ -774,7 +774,7 @@ func main() {
 	defer stop()
 	ready.Store(true)
 	go func() {
-		fmt.Println("pi agent CR", addr)
+		fmt.Println("AgentReview", addr)
 		if e := server.ListenAndServe(); e != nil && e != http.ErrServerClosed {
 			log.Fatal(e)
 		}

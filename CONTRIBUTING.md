@@ -14,6 +14,7 @@
 3. 修改后至少运行：
    ```bash
    go test ./...
+   npm run typecheck
    npm run build
    ```
 4. 如果修改了界面或交互，请同时运行集成测试：

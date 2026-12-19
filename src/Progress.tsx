@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
   Minus,
   Maximize2,
@@ -24,22 +25,29 @@ import {
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { Button } from "@/components/ui/button";
+import { formatElapsed } from "@/lib/format";
+import type {
+  MonitorTask,
+  ParsedToolCall,
+  TaskResult,
+  TimelineLine,
+} from "@/types";
 
 const SCROLLBAR_CLS =
   "[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300/75 hover:[&::-webkit-scrollbar-thumb]:bg-zinc-400/90";
 
-const PRIORITY_STYLE = {
+const PRIORITY_STYLE: Record<string, string> = {
   P0: "border-rose-200 bg-rose-50 text-rose-700",
   P1: "border-orange-200 bg-orange-50 text-orange-700",
   P2: "border-amber-200 bg-amber-50 text-amber-700",
   P3: "border-zinc-200 bg-zinc-100 text-zinc-700",
 };
 
-function parseToolCall(text) {
+function parseToolCall(text: string): ParsedToolCall {
   const i = text.indexOf(" ");
   const name = i < 0 ? text.trim() : text.slice(0, i).trim();
   const rawArgs = i < 0 ? "" : text.slice(i + 1).trim();
-  let args = null;
+  let args: Record<string, any> | null = null;
   if (rawArgs) {
     try {
       args = JSON.parse(rawArgs);
@@ -50,7 +58,11 @@ function parseToolCall(text) {
   return { name, rawArgs, args };
 }
 
-function summarizeTool(name, args, rawArgs) {
+function summarizeTool(
+  name: string,
+  args: Record<string, any> | null,
+  rawArgs: string,
+): string {
   if (!args || typeof args !== "object") {
     return rawArgs ? rawArgs.slice(0, 80) : "";
   }
@@ -100,7 +112,7 @@ function summarizeTool(name, args, rawArgs) {
   return rawArgs.slice(0, 90);
 }
 
-function toolMeta(name) {
+function toolMeta(name: string): { icon: LucideIcon; label: string; iconBg: string } {
   switch (name) {
     case "read":
     case "repo_read":
@@ -156,13 +168,7 @@ function toolMeta(name) {
   }
 }
 
-function formatDuration(sec) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function StreamText({ text, className }) {
+function StreamText({ text, className }: { text: string; className?: string }) {
   const [shown, setShown] = useState(text.length);
   const targetRef = useRef(text);
   targetRef.current = text;
@@ -199,15 +205,25 @@ function StreamText({ text, className }) {
   return <pre className={className}>{targetRef.current.slice(0, shown)}</pre>;
 }
 
-function SubmitReviewCard({ args, rawArgs, result, running }) {
+function SubmitReviewCard({
+  args,
+  rawArgs,
+  result,
+  running,
+}: {
+  args: Record<string, any> | null;
+  rawArgs: string;
+  result: TimelineLine | null;
+  running: boolean;
+}) {
   const [showRaw, setShowRaw] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const err = result?.text?.startsWith("错误：");
-  const findings = Array.isArray(args?.findings) ? args.findings : [];
-  const resolved = Array.isArray(args?.resolved) ? args.resolved : [];
+  const findings: any[] = Array.isArray(args?.findings) ? args.findings : [];
+  const resolved: any[] = Array.isArray(args?.resolved) ? args.resolved : [];
 
   const counts = useMemo(() => {
-    const map = { P0: 0, P1: 0, P2: 0, P3: 0 };
+    const map: Record<string, number> = { P0: 0, P1: 0, P2: 0, P3: 0 };
     for (const f of findings) {
       if (map[f?.priority] !== undefined) map[f.priority]++;
     }
@@ -296,7 +312,7 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
         </button>
       </div>
 
-      {err && (
+      {err && result && (
         <div className="border-t border-rose-200/80 px-3.5 py-2.5 text-[12px] leading-5 text-rose-700">
           {result.text}
         </div>
@@ -348,9 +364,17 @@ function SubmitReviewCard({ args, rawArgs, result, running }) {
   );
 }
 
-function SubagentStepCard({ args, result, running }) {
+function SubagentStepCard({
+  args,
+  result,
+  running,
+}: {
+  args: Record<string, any> | null;
+  result: TimelineLine | null;
+  running: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
+  const tasks: any[] = Array.isArray(args?.tasks) ? args.tasks : [];
   const err = result?.text?.startsWith("错误：");
 
   return (
@@ -441,7 +465,15 @@ function SubagentStepCard({ args, result, running }) {
   );
 }
 
-function ToolStepRow({ tool, result, running }) {
+function ToolStepRow({
+  tool,
+  result,
+  running,
+}: {
+  tool: TimelineLine;
+  result: TimelineLine | null;
+  running: boolean;
+}) {
   const { name, rawArgs, args } = useMemo(
     () => parseToolCall(tool.text),
     [tool.text],
@@ -552,7 +584,7 @@ function ToolStepRow({ tool, result, running }) {
 
 // Gemini-style collapsible thinking pill: always visible so the user sees live progress,
 // collapsed by default, and stays expanded once clicked.
-function ThinkingBlock({ text, active }) {
+function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -593,20 +625,27 @@ function ThinkingBlock({ text, active }) {
   );
 }
 
-function groupTimeline(lines) {
-  const items = [];
-  const pendingTools = [];
+interface TimelineItem {
+  kind: string;
+  text?: string;
+  tool?: TimelineLine;
+  result?: TimelineLine | null;
+}
+
+function groupTimeline(lines: TimelineLine[]): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  const pendingTools: TimelineItem[] = [];
   for (let i = 0; i < lines.length; i++) {
     const cur = lines[i];
     if (cur.kind === "tool") {
-      const entry = { kind: "tool_group", tool: cur, result: null };
+      const entry: TimelineItem = { kind: "tool_group", tool: cur, result: null };
       items.push(entry);
       pendingTools.push(entry);
       continue;
     }
     if (cur.kind === "result") {
       if (pendingTools.length > 0) {
-        pendingTools.shift().result = cur;
+        pendingTools.shift()!.result = cur;
         continue;
       }
       items.push({ kind: "orphan_result", result: cur });
@@ -617,7 +656,7 @@ function groupTimeline(lines) {
   return items;
 }
 
-function TimelineBody({ items, live }) {
+function TimelineBody({ items, live }: { items: TimelineItem[]; live: boolean }) {
   if (!items.length) {
     return (
       <div className="flex items-center gap-2 py-3 text-[12px] text-zinc-400">
@@ -651,16 +690,16 @@ function TimelineBody({ items, live }) {
                 {x.text}
               </div>
             ) : x.kind === "thinking" ? (
-              <ThinkingBlock text={x.text} active={live && isLast} />
-            ) : x.kind === "tool_group" ? (
+              <ThinkingBlock text={x.text ?? ""} active={live && isLast} />
+            ) : x.kind === "tool_group" && x.tool ? (
               <ToolStepRow
                 tool={x.tool}
-                result={x.result}
+                result={x.result ?? null}
                 running={live && isLast && !x.result}
               />
-            ) : x.kind === "orphan_result" ? (
+            ) : x.kind === "orphan_result" && x.result ? (
               <ToolStepRow
-                tool={{ text: "工具输出" }}
+                tool={{ kind: "tool", text: "工具输出" }}
                 result={x.result}
                 running={false}
               />
@@ -688,7 +727,17 @@ function TimelineBody({ items, live }) {
   );
 }
 
-function Pane({ axis, lines, live, single }) {
+function Pane({
+  axis,
+  lines,
+  live,
+  single,
+}: {
+  axis: string;
+  lines: TimelineLine[];
+  live: boolean;
+  single: boolean;
+}) {
   const isSpec = axis === "spec" || axis.startsWith("spec#");
   const isStandards = axis === "standards" || axis.startsWith("standards#");
   const title = isSpec ? "需求一致性" : isStandards ? "代码规范" : "审查轨迹";
@@ -726,15 +775,25 @@ function Pane({ axis, lines, live, single }) {
   );
 }
 
-export function Progress({ task, close, inspect, stop }) {
+export function Progress({
+  task,
+  close,
+  inspect,
+  stop,
+}: {
+  task: MonitorTask;
+  close: () => void;
+  inspect: (record: TaskResult) => void;
+  stop?: () => void;
+}) {
   const [mini, collapse] = useState(false);
   const [wide, setWide] = useState(false);
-  const [lines, setLines] = useState([]);
-  const [done, finish] = useState(null);
+  const [lines, setLines] = useState<TimelineLine[]>([]);
+  const [done, finish] = useState<TaskResult | null>(null);
   const [retry, reconnect] = useState(0);
   const [error, fail] = useState("");
   const [elapsed, setElapsed] = useState(0);
-  const box = useRef(null);
+  const box = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
   useEffect(() => {
@@ -755,6 +814,7 @@ export function Progress({ task, close, inspect, stop }) {
         { headers: { "X-Pi-Studio": "1" }, signal: ctl.signal },
       );
       if (!res.ok) throw Error();
+      if (!res.body) throw Error();
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       while (true) {
@@ -762,7 +822,7 @@ export function Progress({ task, close, inspect, stop }) {
         if (done) throw Error();
         buffer += value;
         const split = buffer.split("\n\n");
-        buffer = split.pop();
+        buffer = split.pop() ?? "";
         for (const event of split) {
           if (!event.startsWith("data: ")) continue;
           const msg = JSON.parse(event.slice(6));
@@ -812,7 +872,9 @@ export function Progress({ task, close, inspect, stop }) {
 
   const globalLines = lines.filter((x) => !x.axis);
   const latestStage = globalLines[globalLines.length - 1]?.text || "";
-  const axes = [...new Set(lines.map((x) => x.axis).filter(Boolean))];
+  const axes: string[] = [
+    ...new Set(lines.map((x) => x.axis).filter((x): x is string => Boolean(x))),
+  ];
   axes.sort((a, b) =>
     a.startsWith("standards") ? -1 : b.startsWith("standards") ? 1 : a.localeCompare(b),
   );
@@ -902,7 +964,7 @@ export function Progress({ task, close, inspect, stop }) {
                   <span className="text-zinc-300">·</span>
                   <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
                     <Clock className="size-3" />
-                    {formatDuration(elapsed)}
+                    {formatElapsed(elapsed)}
                   </span>
                 </>
               )}

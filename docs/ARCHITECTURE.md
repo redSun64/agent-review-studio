@@ -2,10 +2,10 @@
 
 ## Overview
 
-Pi Review Studio is a single Go service with an embedded React UI and a subprocess-based agent runtime.
+AgentReview is a single Go service with an embedded React UI and a subprocess-based agent runtime.
 
 - **Backend**: Go (`main.go`, `gitlab.go`, `git.go`, `pi.go`, `progress.go`, `store.go`, `models.go`, `session.go`; Pi guard extension `guard.mjs`).
-- **Frontend**: React 19 + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.jsx`).
+- **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui + lucide-react (`src/`), Markdown streaming via Streamdown (`src/Progress.tsx`).
 - **Agent**: Pi Coding Agent CLI, invoked once per review (or twice in parallel for two-axis deep reviews).
 - **Storage**: SQLite (`data/review.sqlite`) in WAL mode.
 
@@ -112,4 +112,4 @@ Key Studio endpoints:
 - Defaults for turn count, token budget and timeouts are unlimited so long reviews can complete; positive env values re-enable limits.
 - `CR_JOB_SECONDS` / `CR_DEEP_TIMEOUT_MS` / `REVIEW_TIMEOUT_MS` / `CR_TOKEN_BUDGET` / `CR_MAX_TURNS` are optional.
 - Running and queued jobs can be stopped via `POST /api/studio/stop`; running Pi subprocesses are cancelled via context, queued jobs are removed immediately, and status becomes `cancelled`.
-- Published GitLab comments use a hidden marker `<!-- pi-agent-cr:<policy> -->` and update the bot's existing summary note in place.
+- Published GitLab comments use a hidden legacy marker `<!-- pi-agent-cr:<policy> -->` and update the bot's existing summary note in place, so notes created by earlier releases keep being edited in place.
