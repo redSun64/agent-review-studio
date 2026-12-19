@@ -26,10 +26,15 @@ import { ModelPicker } from "@/components/ModelPicker";
 import { Choice, Field, MUTED, NAV_ITEMS } from "@/lib/ui";
 import { PAGE_DESCRIPTIONS, PAGE_TITLES } from "@/lib/constants";
 import { isDraftBlocked, isReadonly, parseMrIid } from "@/lib/draft";
-import { policySummary, policyThinking, policyTurns } from "@/lib/review";
+import {
+  DEFAULT_GRADING,
+  policySummary,
+  policyThinking,
+  policyTurns,
+} from "@/lib/review";
 import { errorText } from "@/lib/api";
 import { useStudio } from "@/pages/StudioProvider";
-import type { DraftData } from "@/types";
+import type { DraftData, GradingConfig } from "@/types";
 
 /**
  * Editor sheet for every studio entity (project, policy, skill, provider,
@@ -424,6 +429,15 @@ export function EditorSheet() {
 
     if (kind === 1) {
       const provider = providers.find((x) => x.name === d.provider) ?? providers[0];
+      const grading: GradingConfig = { ...DEFAULT_GRADING, ...(d.grading ?? {}) };
+      const thresholdFields: { key: keyof GradingConfig; label: string }[] = [
+        { key: "highP0", label: "P0 数量 ≥（项）" },
+        { key: "highP1", label: "P1 数量 ≥（项）" },
+        { key: "highCriticalP2", label: "安全/架构设计类 P2 数量 ≥（项）" },
+        { key: "mediumP2", label: "普通 P2 数量 ≥（项）" },
+        { key: "mediumP3", label: "P3 数量 ≥（项）" },
+        { key: "largeFiles", label: "变更文件数 >（个）" },
+      ];
       return (
         <>
           {input("name", "策略名称")}
@@ -505,6 +519,37 @@ export function EditorSheet() {
             新提交自动复核历史问题
           </Label>
           {select("gate", "CI 门禁", ["仅报告", "阻断 P0", "阻断 P0 和 P1"])}
+          <Card size="sm" className="bg-muted/30">
+            <CardContent className="space-y-3">
+              <div>
+                <div className="text-sm font-medium">人工介入分级阈值</div>
+                <p className={MUTED}>
+                  满足任一条件即触发对应建议，0 表示关闭该项。P0/P1、安全或架构设计类 P2 达到阈值、复核不完整或命中红区 → 🔴 建议人工把关；普通 P2、P3、变更文件数达到阈值或涉及依赖清单 → 🟡 建议抽检；其余 → 🟢 常规放行。
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {thresholdFields.map((field) => (
+                  <Field key={field.key} name={field.label}>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={grading[field.key]}
+                      onChange={(e) =>
+                        updateField("grading", {
+                          ...grading,
+                          [field.key]: Math.max(
+                            0,
+                            Math.min(100, Math.floor(Number(e.target.value) || 0)),
+                          ),
+                        })
+                      }
+                    />
+                  </Field>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
           <p className={MUTED}>
             保存将影响 {projects.filter((x) => x.policy === active.index).length}{" "}
             个关联项目。Webhook 仅发布评论。

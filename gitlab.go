@@ -564,7 +564,7 @@ func (j *Job) review(ctx context.Context) error {
 	default:
 		r["conclusion"] = "未发现问题"
 	}
-	level, label, reason := assessIntervention(findings, r["partial"] == true, num(r["fileCount"]), redZoneHits, detectHighImpactSignals(diff))
+	level, label, reason := assessIntervention(findings, r["partial"] == true, num(r["fileCount"]), redZoneHits, detectHighImpactSignals(diff), parseGradingConfig(j.rule))
 	r["interventionLevel"] = level
 	r["interventionLabel"] = label
 	r["interventionReason"] = reason

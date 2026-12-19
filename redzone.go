@@ -46,6 +46,73 @@ var dependencyManifestFiles = map[string]bool{
 	"cargo.toml":        true,
 }
 
+type GradingConfig struct {
+	HighP0         int
+	HighP1         int
+	HighCriticalP2 int
+	MediumP2       int
+	MediumP3       int
+	LargeFiles     int
+}
+
+func defaultGradingConfig() GradingConfig {
+	return GradingConfig{
+		HighP0:         1,
+		HighP1:         1,
+		HighCriticalP2: 2,
+		MediumP2:       3,
+		MediumP3:       3,
+		LargeFiles:     15,
+	}
+}
+
+func gradingFromMap(m M) (GradingConfig, error) {
+	cfg := defaultGradingConfig()
+	g := obj(m["grading"])
+	if g == nil {
+		return cfg, nil
+	}
+	fields := []struct {
+		key string
+		dst *int
+	}{
+		{"highP0", &cfg.HighP0},
+		{"highP1", &cfg.HighP1},
+		{"highCriticalP2", &cfg.HighCriticalP2},
+		{"mediumP2", &cfg.MediumP2},
+		{"mediumP3", &cfg.MediumP3},
+		{"largeFiles", &cfg.LargeFiles},
+	}
+	for _, field := range fields {
+		raw, ok := g[field.key]
+		if !ok {
+			continue
+		}
+		n := num(raw)
+		if n < 0 || n > 100 {
+			return cfg, fmt.Errorf("人工介入阈值需为 0 到 100 的整数：%s", field.key)
+		}
+		*field.dst = n
+	}
+	return cfg, nil
+}
+
+func parseGradingConfig(rule M) GradingConfig {
+	cfg, _ := gradingFromMap(rule)
+	return cfg
+}
+
+func gradingToMap(g GradingConfig) M {
+	return M{
+		"highP0":         g.HighP0,
+		"highP1":         g.HighP1,
+		"highCriticalP2": g.HighCriticalP2,
+		"mediumP2":       g.MediumP2,
+		"mediumP3":       g.MediumP3,
+		"largeFiles":     g.LargeFiles,
+	}
+}
+
 func parseRedZoneConfig(p M) RedZoneConfig {
 	cfg := RedZoneConfig{
 		Enabled:           false,
@@ -178,7 +245,7 @@ func detectHighImpactSignals(diff string) []string {
 
 // assessIntervention computes the deterministic 3-tier human intervention recommendation:
 // high (🔴 建议人工把关), medium (🟡 建议抽检), low (🟢 常规放行).
-func assessIntervention(findings []any, partial bool, fileCount int, redZoneHits []string, highImpactSignals []string) (level, label, reason string) {
+func assessIntervention(findings []any, partial bool, fileCount int, redZoneHits []string, highImpactSignals []string, grading GradingConfig) (level, label, reason string) {
 	p0, p1, p2, p3 := 0, 0, 0, 0
 	criticalP2 := 0
 	for _, item := range findings {
@@ -202,13 +269,17 @@ func assessIntervention(findings []any, partial bool, fileCount int, redZoneHits
 			p3++
 		}
 	}
+	normalP2 := p2 - criticalP2
 
 	highReasons := []string{}
-	if p0 > 0 || p1 > 0 {
-		highReasons = append(highReasons, fmt.Sprintf("检出 %d 项 P0/P1 高危问题", p0+p1))
+	if grading.HighP0 > 0 && p0 >= grading.HighP0 {
+		highReasons = append(highReasons, fmt.Sprintf("检出 %d 项 P0 问题（阈值 %d）", p0, grading.HighP0))
 	}
-	if criticalP2 > 0 {
-		highReasons = append(highReasons, fmt.Sprintf("检出 %d 项安全/架构设计类 P2 问题", criticalP2))
+	if grading.HighP1 > 0 && p1 >= grading.HighP1 {
+		highReasons = append(highReasons, fmt.Sprintf("检出 %d 项 P1 问题（阈值 %d）", p1, grading.HighP1))
+	}
+	if grading.HighCriticalP2 > 0 && criticalP2 >= grading.HighCriticalP2 {
+		highReasons = append(highReasons, fmt.Sprintf("检出 %d 项安全/架构设计类 P2 问题（阈值 %d）", criticalP2, grading.HighCriticalP2))
 	}
 	if partial {
 		highReasons = append(highReasons, "存在大文件或超限跳过，复核不完整")
@@ -221,14 +292,17 @@ func assessIntervention(findings []any, partial bool, fileCount int, redZoneHits
 	}
 
 	medReasons := []string{}
-	if p2 > 0 {
-		medReasons = append(medReasons, fmt.Sprintf("检出 %d 项 P2 问题", p2))
+	if criticalP2 > 0 {
+		medReasons = append(medReasons, fmt.Sprintf("检出 %d 项安全/架构设计类 P2 问题（人工把关阈值 %d）", criticalP2, grading.HighCriticalP2))
 	}
-	if p3 >= 3 {
-		medReasons = append(medReasons, fmt.Sprintf("检出 %d 项 P3 问题（数量较多）", p3))
+	if grading.MediumP2 > 0 && normalP2 >= grading.MediumP2 {
+		medReasons = append(medReasons, fmt.Sprintf("检出 %d 项普通 P2 问题（阈值 %d）", normalP2, grading.MediumP2))
 	}
-	if fileCount > 15 {
-		medReasons = append(medReasons, fmt.Sprintf("变更涉及 %d 个文件（改动面较大）", fileCount))
+	if grading.MediumP3 > 0 && p3 >= grading.MediumP3 {
+		medReasons = append(medReasons, fmt.Sprintf("检出 %d 项 P3 问题（阈值 %d）", p3, grading.MediumP3))
+	}
+	if grading.LargeFiles > 0 && fileCount > grading.LargeFiles {
+		medReasons = append(medReasons, fmt.Sprintf("变更涉及 %d 个文件（超过阈值 %d）", fileCount, grading.LargeFiles))
 	}
 	if len(highImpactSignals) > 0 {
 		medReasons = append(medReasons, highImpactSignals[0])
@@ -238,7 +312,7 @@ func assessIntervention(findings []any, partial bool, fileCount int, redZoneHits
 	}
 
 	if p3 > 0 {
-		return "low", "🟢 常规放行", fmt.Sprintf("仅 %d 项低风险提示（P3），未命中高敏红区", p3)
+		return "low", "🟢 常规放行", fmt.Sprintf("仅 %d 项低风险提示（P3），未触发人工把关或抽检阈值", p3)
 	}
 	return "low", "🟢 常规放行", "未发现中高风险问题，变更范围可控"
 }

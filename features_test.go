@@ -70,9 +70,24 @@ func TestProgressUsageTotals(t *testing.T) {
 	}
 }
 
+func TestGradingConfig(t *testing.T) {
+	g, err := gradingFromMap(M{})
+	if err != nil || g != defaultGradingConfig() {
+		t.Fatalf("default grading unexpected: %+v err=%v", g, err)
+	}
+	g, err = gradingFromMap(M{"grading": M{"highP0": float64(2), "mediumP2": float64(5)}})
+	if err != nil || g.HighP0 != 2 || g.MediumP2 != 5 || g.HighP1 != 1 {
+		t.Fatalf("custom grading unexpected: %+v err=%v", g, err)
+	}
+	if _, err := gradingFromMap(M{"grading": M{"highP0": float64(101)}}); err == nil {
+		t.Fatalf("expected invalid threshold to be rejected")
+	}
+}
+
 func TestAssessInterventionTiers(t *testing.T) {
+	def := defaultGradingConfig()
 	// Low tier: 0 findings
-	lvl, _, _ := assessIntervention(nil, false, 3, nil, nil)
+	lvl, _, _ := assessIntervention(nil, false, 3, nil, nil, def)
 	if lvl != "low" {
 		t.Fatalf("expected low for clean small MR, got %s", lvl)
 	}
@@ -80,50 +95,91 @@ func TestAssessInterventionTiers(t *testing.T) {
 	lvl, _, _ = assessIntervention([]any{
 		M{"priority": "P3", "category": "逻辑缺陷"},
 		M{"priority": "P3", "category": "性能风险"},
-	}, false, 4, nil, nil)
+	}, false, 4, nil, nil, def)
 	if lvl != "low" {
 		t.Fatalf("expected low for 2 P3 findings, got %s", lvl)
 	}
-	// Medium tier: normal P2
+	// Default thresholds keep one normal P2 below the medium threshold.
 	lvl, _, _ = assessIntervention([]any{
 		M{"priority": "P2", "category": "逻辑缺陷"},
-	}, false, 4, nil, nil)
+	}, false, 4, nil, nil, def)
+	if lvl != "low" {
+		t.Fatalf("expected low for single normal P2 under default threshold, got %s", lvl)
+	}
+	// Configurable threshold: lower MediumP2 makes one normal P2 medium.
+	custom := def
+	custom.MediumP2 = 1
+	lvl, _, _ = assessIntervention([]any{
+		M{"priority": "P2", "category": "逻辑缺陷"},
+	}, false, 4, nil, nil, custom)
 	if lvl != "medium" {
-		t.Fatalf("expected medium for normal P2, got %s", lvl)
+		t.Fatalf("expected medium for normal P2 with custom threshold, got %s", lvl)
+	}
+	// Medium tier: 3 normal P2 (default threshold)
+	lvl, _, _ = assessIntervention([]any{
+		M{"priority": "P2", "category": "逻辑缺陷"},
+		M{"priority": "P2", "category": "性能风险"},
+		M{"priority": "P2", "category": "影响面风险"},
+	}, false, 4, nil, nil, def)
+	if lvl != "medium" {
+		t.Fatalf("expected medium for 3 normal P2, got %s", lvl)
 	}
 	// Medium tier: >= 3 P3
 	lvl, _, _ = assessIntervention([]any{
 		M{"priority": "P3"}, M{"priority": "P3"}, M{"priority": "P3"},
-	}, false, 4, nil, nil)
+	}, false, 4, nil, nil, def)
 	if lvl != "medium" {
 		t.Fatalf("expected medium for 3 P3 findings, got %s", lvl)
 	}
 	// Medium tier: large file count even with 0 findings
-	lvl, _, _ = assessIntervention(nil, false, 20, nil, nil)
+	lvl, _, _ = assessIntervention(nil, false, 20, nil, nil, def)
 	if lvl != "medium" {
 		t.Fatalf("expected medium for >15 files, got %s", lvl)
 	}
-	// High tier: security/arch P2
+	// Default: one critical P2 is medium, not high.
 	lvl, _, _ = assessIntervention([]any{
 		M{"priority": "P2", "category": "架构设计"},
-	}, false, 2, nil, nil)
-	if lvl != "high" {
-		t.Fatalf("expected high for arch P2, got %s", lvl)
+	}, false, 2, nil, nil, def)
+	if lvl != "medium" {
+		t.Fatalf("expected medium for single arch P2 under default threshold, got %s", lvl)
 	}
-	// High tier: P1
+	// High tier: enough security/arch P2 (default threshold 2)
+	lvl, _, _ = assessIntervention([]any{
+		M{"priority": "P2", "category": "架构设计"},
+		M{"priority": "P2", "category": "安全"},
+	}, false, 2, nil, nil, def)
+	if lvl != "high" {
+		t.Fatalf("expected high for 2 critical P2, got %s", lvl)
+	}
+	// Configurable: lower HighCriticalP2 to 1 makes a single critical P2 high.
+	custom = def
+	custom.HighCriticalP2 = 1
+	lvl, _, _ = assessIntervention([]any{
+		M{"priority": "P2", "category": "架构设计"},
+	}, false, 2, nil, nil, custom)
+	if lvl != "high" {
+		t.Fatalf("expected high for arch P2 with custom threshold, got %s", lvl)
+	}
+	// High tier: P1 / P0
 	lvl, _, _ = assessIntervention([]any{
 		M{"priority": "P1", "category": "逻辑缺陷"},
-	}, false, 2, nil, nil)
+	}, false, 2, nil, nil, def)
 	if lvl != "high" {
 		t.Fatalf("expected high for P1, got %s", lvl)
 	}
+	lvl, _, _ = assessIntervention([]any{
+		M{"priority": "P0", "category": "逻辑缺陷"},
+	}, false, 2, nil, nil, def)
+	if lvl != "high" {
+		t.Fatalf("expected high for P0, got %s", lvl)
+	}
 	// High tier: redZone hit even with 0 findings
-	lvl, _, _ = assessIntervention(nil, false, 1, []string{"命中红区路径"}, nil)
+	lvl, _, _ = assessIntervention(nil, false, 1, []string{"命中红区路径"}, nil, def)
 	if lvl != "high" {
 		t.Fatalf("expected high for redZone hit, got %s", lvl)
 	}
 	// High tier: partial review
-	lvl, _, _ = assessIntervention(nil, true, 1, nil, nil)
+	lvl, _, _ = assessIntervention(nil, true, 1, nil, nil, def)
 	if lvl != "high" {
 		t.Fatalf("expected high for partial review, got %s", lvl)
 	}

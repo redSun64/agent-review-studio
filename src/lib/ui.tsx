@@ -30,9 +30,8 @@ export const NAV_ITEMS: [string, LucideIcon][] = [
 
 /** Sidebar groups listing page indexes for scannability. */
 export const NAV_GROUPS: [string, number[]][] = [
-  ["工作台", [7, 0, 6, 1, 2, 8]],
-  ["资源", [3, 5]],
-  ["AI 配置", [4]],
+  ["工作台", [7, 0, 6, 2]],
+  ["配置", [1, 3, 4, 5, 8]],
 ];
 
 export interface ChoiceProps {

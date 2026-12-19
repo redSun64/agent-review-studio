@@ -150,7 +150,7 @@ func loadJSON(file string, dst any) error {
 var protocols = map[string]string{"OpenAI Completions": "openai-completions", "OpenAI Responses": "openai-responses", "Anthropic Messages": "anthropic-messages"}
 var keyName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
-const builtinCodeReviewVersion = "2.1.0"
+const builtinCodeReviewVersion = "2.1.1"
 
 func loadBuiltinCodeReview() (M, error) {
 	files := M{}
@@ -535,6 +535,11 @@ func change(b M) (M, error) {
 			return nil, errors.New("思考级别仅支持 off / low / medium / high")
 		}
 		v["thinking"] = th
+		grading, err := gradingFromMap(v)
+		if err != nil {
+			return nil, err
+		}
+		v["grading"] = gradingToMap(grading)
 		delete(v, "checkSpec")
 		delete(v, "mode")
 		for _, s := range arr(v["skills"]) {

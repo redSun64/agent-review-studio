@@ -1,5 +1,15 @@
 import type { Policy } from "@/types";
 
+/** Default thresholds for deterministic human-intervention grading (0 disables a rule). */
+export const DEFAULT_GRADING = {
+  highP0: 1,
+  highP1: 1,
+  highCriticalP2: 2,
+  mediumP2: 3,
+  mediumP3: 3,
+  largeFiles: 15,
+} as const;
+
 /** Mirror the backend's maxTurns/thinking defaults for policy summaries. */
 export function policyTurns(
   r: Pick<Policy, "maxTurns" | "thinking" | "mode"> | null | undefined,

@@ -61,5 +61,5 @@ Focus exploration on the highest-risk files in the diff:
 Aggregate findings from both axes (deduplicating overlapping issues), keep **only evidence-backed defects introduced by this diff**, and submit via `submit_review`:
 - Include optional `arch_summary`: 2–4 concise Chinese bullets summarizing changed modules/layers, API/schema/dependency changes, and any scope creep so a human reviewer can grasp the architecture impact in 30 seconds.
 - Assign `category` using one of: `架构设计`, `需求一致性`, `性能风险`, `逻辑缺陷`, `影响面风险`, `安全`.
-- Assign `priority` strictly (`P0` catastrophic/data loss, `P1` serious bug/perf outage/security, `P2` moderate defect/arch drift/edge case, `P3` minor real risk — never use `P3` for style nitpicks).
+- Assign `priority` strictly and conservatively: `P0` catastrophic/data loss, `P1` serious reproducible bug/perf outage/security issue, `P2` moderate defect with a concrete trigger and impact, `P3` minor real risk — never use `P2` for speculative, style, or low-impact suggestions, and never use `P3` for style nitpicks.
 - Cite exact `file:line`, concrete trigger condition & impact, and an actionable fix.

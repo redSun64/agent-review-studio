@@ -70,6 +70,15 @@ export interface MemoryStats {
   archRuleCount: number;
 }
 
+export interface GradingConfig {
+  highP0: number;
+  highP1: number;
+  highCriticalP2: number;
+  mediumP2: number;
+  mediumP3: number;
+  largeFiles: number;
+}
+
 export interface ReviewRecord {
   id: string;
   status: string;
@@ -131,6 +140,7 @@ export interface Policy {
   skills: number[];
   gate: string;
   follow: boolean;
+  grading?: GradingConfig;
 }
 
 export interface SkillPack {
@@ -274,6 +284,7 @@ export interface DraftData {
   specSkipped?: boolean;
   redZone?: RedZoneConfig;
   memoryAutoApprove?: MemoryAutoApproveConfig;
+  grading?: GradingConfig;
   inputPrice?: number;
   outputPrice?: number;
   interventionLevel?: string;
