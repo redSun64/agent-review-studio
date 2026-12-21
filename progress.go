@@ -58,6 +58,10 @@ func (p *Progress) getUsage() TokenUsage {
 }
 
 func (p *Progress) add(axis, kind, text string) {
+	p.addCall(axis, kind, text, "")
+}
+
+func (p *Progress) addCall(axis, kind, text, callID string) {
 	if text == "" {
 		return
 	}
@@ -69,7 +73,11 @@ func (p *Progress) add(axis, kind, text string) {
 		p.chunks = p.chunks[1:]
 		p.offset++
 	}
-	p.chunks = append(p.chunks, M{"axis": axis, "kind": kind, "text": clip(text, 8192), "at": time.Now().UTC()})
+	chunk := M{"axis": axis, "kind": kind, "text": clip(text, 8192), "at": time.Now().UTC()}
+	if callID != "" {
+		chunk["callId"] = callID
+	}
+	p.chunks = append(p.chunks, chunk)
 }
 func (p *Progress) read(cursor int) ([]M, int) {
 	p.mu.Lock()
@@ -189,6 +197,7 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 	for scan.Scan() {
 		var event struct {
 			Type, ToolName        string
+			ToolCallID            string `json:"toolCallId"`
 			Args                  M
 			Result                json.RawMessage
 			IsError               bool
@@ -232,13 +241,13 @@ func collectPi(ctx context.Context, cmd *exec.Cmd, axis string, p *Progress) (st
 			if len(event.Args) > 0 {
 				text += " " + string(encode(event.Args))
 			}
-			p.add(axis, "tool", text)
+			p.addCall(axis, "tool", text, event.ToolCallID)
 		case "tool_execution_end":
 			text := toolResultText(event.Result)
 			if event.IsError {
 				text = "错误：" + text
 			}
-			p.add(axis, "result", text)
+			p.addCall(axis, "result", text, event.ToolCallID)
 		case "message_end":
 			if event.Message.Role != "assistant" {
 				continue

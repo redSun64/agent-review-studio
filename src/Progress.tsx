@@ -635,17 +635,35 @@ interface TimelineItem {
 function groupTimeline(lines: TimelineLine[]): TimelineItem[] {
   const items: TimelineItem[] = [];
   const pendingTools: TimelineItem[] = [];
+  const byCallId = new Map<string, TimelineItem>();
   for (let i = 0; i < lines.length; i++) {
     const cur = lines[i];
     if (cur.kind === "tool") {
       const entry: TimelineItem = { kind: "tool_group", tool: cur, result: null };
       items.push(entry);
       pendingTools.push(entry);
+      if (cur.callId) {
+        byCallId.set(cur.callId, entry);
+      }
       continue;
     }
     if (cur.kind === "result") {
+      if (cur.callId) {
+        const matched = byCallId.get(cur.callId);
+        if (matched) {
+          matched.result = cur;
+          byCallId.delete(cur.callId);
+          const idx = pendingTools.indexOf(matched);
+          if (idx >= 0) pendingTools.splice(idx, 1);
+          continue;
+        }
+      }
       if (pendingTools.length > 0) {
-        pendingTools.shift()!.result = cur;
+        const entry = pendingTools.shift()!;
+        entry.result = cur;
+        if (entry.tool?.callId) {
+          byCallId.delete(entry.tool.callId);
+        }
         continue;
       }
       items.push({ kind: "orphan_result", result: cur });

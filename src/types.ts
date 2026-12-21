@@ -309,6 +309,7 @@ export interface TimelineLine {
   axis?: string;
   kind: string;
   text: string;
+  callId?: string;
   at?: string;
 }
 
