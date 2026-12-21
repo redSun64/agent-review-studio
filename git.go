@@ -151,12 +151,11 @@ func (j *Job) ensureBareRepo(ctx context.Context, mr M, shas ...string) (string,
 		}
 	}
 	if len(missing) > 0 {
-		fetchArgs := append([]string{"fetch", "--no-tags", "--filter=blob:none", "origin"}, missing...)
+		// Fetch full objects so later offline worktree checkouts and read-only git tools
+		// inside the sandboxed agent subprocess never need to hit the remote with credentials.
+		fetchArgs := append([]string{"fetch", "--no-tags", "origin"}, missing...)
 		if err := runGit(ctx, bareDir, token, fetchArgs...); err != nil {
-			fallbackArgs := append([]string{"fetch", "--no-tags", "origin"}, missing...)
-			if err2 := runGit(ctx, bareDir, token, fallbackArgs...); err2 != nil {
-				return "", err2
-			}
+			return "", err
 		}
 	}
 	return bareDir, nil
