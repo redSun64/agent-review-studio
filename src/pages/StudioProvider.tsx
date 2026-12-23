@@ -36,6 +36,7 @@ import type {
   ReviewRecord,
   SkillPack,
   StudioConfig,
+  StudioSettings,
 } from "@/types";
 
 export interface StudioContextValue {
@@ -101,6 +102,8 @@ export interface StudioContextValue {
   editDraft: Dispatch<SetStateAction<Draft | null>>;
   updateField: (key: string, value: unknown) => void;
   persist: (kind: number, index: number, data: DraftData) => Promise<void>;
+  maxConcurrentJobs: number;
+  saveSettings: (settings: StudioSettings) => Promise<void>;
   saveDraft: () => Promise<void>;
   stopTask: (id: string) => Promise<void>;
   removeProvider: (index: number, name: string) => Promise<void>;
@@ -166,6 +169,7 @@ export function StudioProvider({
   const [mrLoading, setMrLoading] = useState(false);
 
   const [projects, rules, , packs, providers, hosts] = config.data;
+  const maxConcurrentJobs = config.settings?.maxConcurrentJobs ?? 1;
   const api = useCallback<ApiFn>((path, body) => request(path, body), []);
 
   const kind = draft?.kind ?? -1;
@@ -417,6 +421,27 @@ export function StudioProvider({
     }
   }
 
+  async function saveSettings(settings: StudioSettings) {
+    wait(true);
+    fail("");
+    try {
+      const v = await api<StudioConfig>("settings", {
+        ...settings,
+        revision: config.revision,
+      });
+      write(v);
+      notice(
+        settings.maxConcurrentJobs === 1
+          ? "已切换为全局单线程排队"
+          : `全局并发数已更新为 ${settings.maxConcurrentJobs}`,
+      );
+    } catch (e) {
+      fail(errorText(e));
+    } finally {
+      wait(false);
+    }
+  }
+
   async function saveDraft() {
     if (!draft) return;
     const data = draft.data;
@@ -546,6 +571,8 @@ export function StudioProvider({
     editDraft: edit,
     updateField,
     persist,
+    maxConcurrentJobs,
+    saveSettings,
     saveDraft,
     stopTask,
     removeProvider,

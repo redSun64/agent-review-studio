@@ -166,7 +166,7 @@ go build .
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `CR_MAX_CONCURRENT_JOBS` | `3` | 并发 MR 任务数（同一 MR 始终串行） |
+| `CR_MAX_CONCURRENT_JOBS` | `1` | 默认并发 MR 任务数（可在页面实时调整，同一 MR 始终串行） |
 | `CR_MAX_TURNS` / `CR_QUICK_MAX_TURNS` | `20` / `6` | 策略的最大探索轮数上限 |
 | `CR_TOKEN_BUDGET` | 不限制 | 每次审查的 Token 预算（到 85% 软刹车） |
 | `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | 不限制 | 审查超时 / 单任务总超时 |

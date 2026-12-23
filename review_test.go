@@ -205,3 +205,33 @@ func TestCancelMRJobsSupersedesQueued(t *testing.T) {
 		t.Fatalf("expected queued job to be superseded: n=%d stillInJobs=%v status=%v ctxErr=%v", n, stillInJobs, oldJob.record["status"], ctx.Err())
 	}
 }
+
+func TestUpdateSettingsMaxConcurrentJobs(t *testing.T) {
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("PI_AGENT_DIR", t.TempDir())
+	t.Setenv("CR_MAX_CONCURRENT_JOBS", "")
+	if e := initStore(); e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+
+	if got := maxConcurrentJobs(); got != 1 {
+		t.Fatalf("expected default maxConcurrentJobs=1, got %d", got)
+	}
+	if _, e := updateSettings(M{"maxConcurrentJobs": 0, "revision": current().Revision}); e == nil {
+		t.Fatal("expected error for maxConcurrentJobs=0")
+	}
+	if _, e := updateSettings(M{"maxConcurrentJobs": 21, "revision": current().Revision}); e == nil {
+		t.Fatal("expected error for maxConcurrentJobs=21")
+	}
+	if _, e := updateSettings(M{"maxConcurrentJobs": 4.0, "revision": current().Revision}); e != nil {
+		t.Fatalf("unexpected error updating maxConcurrentJobs: %v", e)
+	}
+	if got := maxConcurrentJobs(); got != 4 {
+		t.Fatalf("expected maxConcurrentJobs=4 after update, got %d", got)
+	}
+	settings := obj(view(current())["settings"])
+	if num(settings["maxConcurrentJobs"]) != 4 {
+		t.Fatalf("expected view settings.maxConcurrentJobs=4, got %v", settings["maxConcurrentJobs"])
+	}
+}

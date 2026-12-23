@@ -179,12 +179,17 @@ export type ConfigData = [
   GitlabHost[],
 ];
 
+export interface StudioSettings {
+  maxConcurrentJobs: number;
+}
+
 export interface StudioConfig {
   revision: number;
   stamp?: number;
   data: ConfigData;
   reviews: ReviewRecord[];
   memoryStats?: MemoryStats;
+  settings?: StudioSettings;
 }
 
 export interface RepoOption {

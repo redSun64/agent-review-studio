@@ -108,6 +108,26 @@ func policyThinking(rule M) string {
 	return env("CR_QUICK_THINKING", "off")
 }
 
+func effectiveMaxConcurrentJobs(c Config) int {
+	if c.Options != nil {
+		if raw, ok := c.Options["maxConcurrentJobs"]; ok && raw != nil {
+			if n := num(raw); n >= 1 {
+				if n > 20 {
+					return 20
+				}
+				return n
+			}
+		}
+	}
+	v := intEnv("CR_MAX_CONCURRENT_JOBS", 1)
+	if v < 1 {
+		return 1
+	}
+	if v > 20 {
+		return 20
+	}
+	return v
+}
 func current() Config { configMu.RLock(); defer configMu.RUnlock(); return config }
 func view(c Config) M {
 	d := c.Data
@@ -134,7 +154,11 @@ func view(c Config) M {
 		}
 		delete(h, "env")
 	}
-	return M{"revision": c.Revision, "data": d}
+	return M{
+		"revision": c.Revision,
+		"data":     d,
+		"settings": M{"maxConcurrentJobs": effectiveMaxConcurrentJobs(c)},
+	}
 }
 func loadJSON(file string, dst any) error {
 	b, e := os.ReadFile(file)
@@ -652,6 +676,23 @@ func change(b M) (M, error) {
 			d[k][i] = v
 		}
 	}
+	return commitConfig(c)
+}
+func updateSettings(b M) (M, error) {
+	n := num(b["maxConcurrentJobs"])
+	if n < 1 || n > 20 {
+		return nil, errors.New("全局并发数需在 1 到 20 之间")
+	}
+	configMu.Lock()
+	defer configMu.Unlock()
+	if num(b["revision"]) != config.Revision {
+		return nil, errors.New("配置已变化，请刷新")
+	}
+	c := clone(config)
+	if c.Options == nil {
+		c.Options = M{}
+	}
+	c.Options["maxConcurrentJobs"] = n
 	return commitConfig(c)
 }
 func commitConfig(c Config) (M, error) {

@@ -26,6 +26,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Card,
@@ -87,17 +94,50 @@ import type {
 
 /** Live/queued review queue card for the given project rows. */
 function ReviewQueue({ rows }: { rows: readonly Project[] }) {
-  const { jobs, projects, monitor, stopTask, openDraft } = useStudio();
+  const {
+    jobs,
+    projects,
+    monitor,
+    stopTask,
+    openDraft,
+    maxConcurrentJobs,
+    saveSettings,
+    busy,
+  } = useStudio();
   const active = jobs.filter(
     (j) => j.project >= 0 && j.project < projects.length && rows.includes(projects[j.project]),
   );
+  const concurrencyOptions = Array.from(
+    new Set([1, 2, 3, 4, 5, 8, 10, maxConcurrentJobs]),
+  ).sort((a, b) => a - b);
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <GitPullRequest className="size-4 text-emerald-700" />
-          MR 审查队列 <Badge variant="secondary">{active.length}</Badge>
-        </CardTitle>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <CardTitle className="flex items-center gap-2">
+            <GitPullRequest className="size-4 text-emerald-700" />
+            MR 审查队列 <Badge variant="secondary">{active.length}</Badge>
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <span className={MUTED}>全局并发</span>
+            <Select
+              value={String(maxConcurrentJobs)}
+              disabled={busy}
+              onValueChange={(v) => saveSettings({ maxConcurrentJobs: Number(v) })}
+            >
+              <SelectTrigger size="sm" className="w-32 text-xs" aria-label="全局并发">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {concurrencyOptions.map((n) => (
+                  <SelectItem key={n} value={String(n)}>
+                    {n === 1 ? "1 · 全局排队" : `${n} 并发`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
       </CardHeader>
       <CardContent>
         {!active.length ? (

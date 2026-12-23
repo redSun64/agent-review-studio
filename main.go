@@ -31,11 +31,7 @@ var webhookTimers = map[string]*time.Timer{}
 var runningCount int
 
 func maxConcurrentJobs() int {
-	v := intEnv("CR_MAX_CONCURRENT_JOBS", 3)
-	if v < 1 {
-		return 1
-	}
-	return v
+	return effectiveMaxConcurrentJobs(current())
 }
 
 var queue []*Job
@@ -518,6 +514,15 @@ func api(w http.ResponseWriter, r *http.Request) error {
 			if e != nil {
 				return e
 			}
+			reply(w, 200, v)
+		case "POST settings":
+			v, e := updateSettings(b)
+			if e != nil {
+				return e
+			}
+			mu.Lock()
+			pump()
+			mu.Unlock()
 			reply(w, 200, v)
 		case "GET progress":
 			return streamJob(w, r)

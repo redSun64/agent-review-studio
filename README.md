@@ -166,7 +166,7 @@ Common tuning variables (unset or `0` means unlimited for budgets/timeouts):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CR_MAX_CONCURRENT_JOBS` | `3` | Concurrent MR jobs (same MR is always serialized) |
+| `CR_MAX_CONCURRENT_JOBS` | `1` | Default concurrent MR jobs (can be overridden in the UI; same MR is always serialized) |
 | `CR_MAX_TURNS` / `CR_QUICK_MAX_TURNS` | `20` / `6` | Max exploration turns for the strategy limits |
 | `CR_TOKEN_BUDGET` | unlimited | Per-review token budget with soft brake |
 | `REVIEW_TIMEOUT_MS` / `CR_JOB_SECONDS` | unlimited | Review timeout / whole-job timeout |
