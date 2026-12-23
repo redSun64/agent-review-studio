@@ -394,7 +394,7 @@ function MergeRequestsPage() {
             />
           </Field>
         </div>
-        <div className="w-64">
+        <div className="w-full sm:w-80 min-w-0">
           <Field name="项目">
             <Choice
               label="项目"
