@@ -78,8 +78,8 @@ export function isDraftBlocked(
   if (kind === 6) {
     return duplicate || !parseMrIid(data.iid);
   }
-  if (!data.name?.trim()) return true;
   if (kind === 0) return draft.index < 0 && !(data.repos ?? []).length;
+  if (!data.name?.trim()) return true;
   if (kind === 1 && !(data.skills ?? []).length) return true;
   if (kind === 4) {
     const models = data.models ?? [];
